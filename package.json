@@ -1,0 +1,25 @@
+{
+  "name": "nirqoba-syntax-highlighter",
+  "displayName": "Nirqoba Syntax Highlighter",
+  "description": "Syntax highlighting for the Nirqoba programming language.",
+  "version": "0.0.1",
+  "engines": {
+    "vscode": "^1.146.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [{
+      "id": "nirqoba",
+      "aliases": ["Nirqoba", "nirqoba"],
+      "extensions": [".nrqba"],
+      "configuration": "./language-configuration.json"
+    }],
+    "grammars": [{
+      "language": "nirqoba",
+      "scopeName": "source.nrqba",
+      "path": "./syntaxes/nirqoba.tmLanguage.json"
+    }]
+  }
+}
