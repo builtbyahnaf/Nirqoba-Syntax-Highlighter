@@ -1,668 +1,557 @@
 {
-	"$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
-	"name": "Nirqoba",
-	"scopeName": "source.nrqba",
-	"patterns": [
-		{
-			"include": "#comments"
-		},
-		{
-			"include": "#strings"
-		},
-		{
-			"include": "#characters"
-		},
-		{
-			"include": "#annotations"
-		},
-		{
-			"include": "#numbers"
-		},
-		{
-			"include": "#declarations"
-		},
-		{
-			"include": "#keywords"
-		},
-		{
-			"include": "#constants"
-		},
-		{
-			"include": "#builtins"
-		},
-		{
-			"include": "#types"
-		},
-		{
-			"include": "#functions"
-		},
-		{
-			"include": "#operators"
-		},
-		{
-			"include": "#punctuation"
-		}
-	],
-	"repository": {
-		"comments": {
-			"patterns": [
-				{
-					"name": "comment.line.double-slash.nirqoba",
-					"begin": "//",
-					"beginCaptures": {
-						"0": {
-							"name": "punctuation.definition.comment.nirqoba"
-						}
-					},
-					"end": "$"
-				},
-				{
-					"name": "comment.block.documentation.nirqoba",
-					"begin": "/\\*\\*(?!/)",
-					"beginCaptures": {
-						"0": {
-							"name": "punctuation.definition.comment.begin.nirqoba"
-						}
-					},
-					"end": "\\*/",
-					"endCaptures": {
-						"0": {
-							"name": "punctuation.definition.comment.end.nirqoba"
-						}
-					}
-				},
-				{
-					"name": "comment.block.nirqoba",
-					"begin": "/\\*",
-					"beginCaptures": {
-						"0": {
-							"name": "punctuation.definition.comment.begin.nirqoba"
-						}
-					},
-					"end": "\\*/",
-					"endCaptures": {
-						"0": {
-							"name": "punctuation.definition.comment.end.nirqoba"
-						}
-					}
-				}
-			]
-		},
-		"strings": {
-			"patterns": [
-				{
-					"name": "string.quoted.double.nirqoba",
-					"begin": "\"",
-					"beginCaptures": {
-						"0": {
-							"name": "punctuation.definition.string.begin.nirqoba"
-						}
-					},
-					"end": "\"|(?=$)",
-					"endCaptures": {
-						"0": {
-							"name": "punctuation.definition.string.end.nirqoba"
-						}
-					},
-					"patterns": [
-						{
-							"name": "constant.character.escape.nirqoba",
-							"match": "\\\\(?:[ntre\\\\\"0]|x[0-9a-fA-F]{2})"
-						},
-						{
-							"name": "invalid.illegal.escape.nirqoba",
-							"match": "\\\\."
-						}
-					]
-				}
-			]
-		},
-		"characters": {
-			"patterns": [
-				{
-					"name": "string.quoted.single.nirqoba",
-					"begin": "'",
-					"beginCaptures": {
-						"0": {
-							"name": "punctuation.definition.char.begin.nirqoba"
-						}
-					},
-					"end": "'|(?=$)",
-					"endCaptures": {
-						"0": {
-							"name": "punctuation.definition.char.end.nirqoba"
-						}
-					},
-					"patterns": [
-						{
-							"name": "constant.character.escape.nirqoba",
-							"match": "\\\\(?:[ntre\\\\'0]|x[0-9a-fA-F]{2})"
-						},
-						{
-							"name": "invalid.illegal.escape.nirqoba",
-							"match": "\\\\."
-						}
-					]
-				}
-			]
-		},
-		"annotations": {
-			"patterns": [
-				{
-					"name": "meta.annotation.repr.nirqoba",
-					"match": "(@)(repr)(\\()(C)(\\))",
-					"captures": {
-						"1": {
-							"name": "punctuation.definition.annotation.nirqoba"
-						},
-						"2": {
-							"name": "storage.type.annotation.nirqoba"
-						},
-						"3": {
-							"name": "punctuation.section.parens.begin.nirqoba"
-						},
-						"4": {
-							"name": "storage.modifier.abi.nirqoba"
-						},
-						"5": {
-							"name": "punctuation.section.parens.end.nirqoba"
-						}
-					}
-				},
-				{
-					"name": "meta.annotation.nirqoba",
-					"match": "(@)(Nullable|[A-Za-z_][A-Za-z0-9_]*)\\b",
-					"captures": {
-						"1": {
-							"name": "punctuation.definition.annotation.nirqoba"
-						},
-						"2": {
-							"name": "storage.type.annotation.nirqoba"
-						}
-					}
-				}
-			]
-		},
-		"numbers": {
-			"patterns": [
-				{
-					"name": "constant.numeric.hex.nirqoba",
-					"match": "\\b0[xX][0-9a-fA-F][0-9a-fA-F_]*(uint(?:64|32|24|16|12|8|4)|int(?:64|32|24|16|12|8|4)|uint|t1|[iu](?:64|32|16|8))?\\b",
-					"captures": {
-						"1": {
-							"name": "storage.type.numeric.nirqoba"
-						}
-					}
-				},
-				{
-					"name": "constant.numeric.binary.nirqoba",
-					"match": "\\b0[bB][01][01_]*(uint(?:64|32|24|16|12|8|4)|int(?:64|32|24|16|12|8|4)|uint|t1|[iu](?:64|32|16|8))?\\b",
-					"captures": {
-						"1": {
-							"name": "storage.type.numeric.nirqoba"
-						}
-					}
-				},
-				{
-					"name": "constant.numeric.float.nirqoba",
-					"match": "\\b[0-9][0-9_]*\\.[0-9][0-9_]*(?:[eE][+-]?[0-9][0-9_]*)?(ufloat(?:24|16|12|8|4)|float(?:24|16|12|8|4)|double|float|f(?:64|32))?\\b",
-					"captures": {
-						"1": {
-							"name": "storage.type.numeric.nirqoba"
-						}
-					}
-				},
-				{
-					"name": "constant.numeric.float.nirqoba",
-					"match": "\\b[0-9][0-9_]*(?:[eE][+-]?[0-9][0-9_]*)(ufloat(?:24|16|12|8|4)|float(?:24|16|12|8|4)|double|float|f(?:64|32))?\\b",
-					"captures": {
-						"1": {
-							"name": "storage.type.numeric.nirqoba"
-						}
-					}
-				},
-				{
-					"name": "constant.numeric.float.nirqoba",
-					"match": "\\b[0-9][0-9_]*(ufloat(?:24|16|12|8|4)|float(?:24|16|12|8|4)|double|float|f(?:64|32))\\b",
-					"captures": {
-						"1": {
-							"name": "storage.type.numeric.nirqoba"
-						}
-					}
-				},
-				{
-					"name": "constant.numeric.integer.nirqoba",
-					"match": "\\b[0-9][0-9_]*(uint(?:64|32|24|16|12|8|4)|int(?:64|32|24|16|12|8|4)|uint|t1|[iu](?:64|32|16|8))?\\b",
-					"captures": {
-						"1": {
-							"name": "storage.type.numeric.nirqoba"
-						}
-					}
-				}
-			]
-		},
-		"declarations": {
-			"patterns": [
-				{
-					"name": "meta.module.nirqoba",
-					"match": "\\b(module)\\s+([A-Za-z_][A-Za-z0-9_]*)\\b",
-					"captures": {
-						"1": {
-							"name": "keyword.control.module.nirqoba"
-						},
-						"2": {
-							"name": "entity.name.namespace.nirqoba"
-						}
-					}
-				},
-				{
-					"name": "meta.import.nirqoba",
-					"match": "\\b(import)\\s+([A-Za-z_][A-Za-z0-9_]*)(?:(\\.)([A-Za-z_][A-Za-z0-9_]*))?(?:\\s+(as)\\s+([A-Za-z_][A-Za-z0-9_]*))?\\b",
-					"captures": {
-						"1": {
-							"name": "keyword.control.import.nirqoba"
-						},
-						"2": {
-							"name": "entity.name.namespace.nirqoba"
-						},
-						"3": {
-							"name": "punctuation.accessor.nirqoba"
-						},
-						"4": {
-							"name": "entity.name.type.nirqoba"
-						},
-						"5": {
-							"name": "keyword.operator.cast.nirqoba"
-						},
-						"6": {
-							"name": "entity.name.namespace.nirqoba"
-						}
-					}
-				},
-				{
-					"name": "meta.function.declaration.nirqoba",
-					"match": "\\b(function)\\s+([A-Za-z_][A-Za-z0-9_]*)\\b",
-					"captures": {
-						"1": {
-							"name": "keyword.declaration.function.nirqoba"
-						},
-						"2": {
-							"name": "entity.name.function.nirqoba"
-						}
-					}
-				},
-				{
-					"name": "meta.type.declaration.nirqoba",
-					"match": "\\b(struct|enum|class|trait|interface|type)\\s+([A-Za-z_][A-Za-z0-9_]*)\\b",
-					"captures": {
-						"1": {
-							"name": "storage.type.declaration.nirqoba"
-						},
-						"2": {
-							"name": "entity.name.type.nirqoba"
-						}
-					}
-				},
-				{
-					"name": "meta.impl.declaration.nirqoba",
-					"match": "\\b(impl)(?=\\s*(?:<|[A-Za-z_]))",
-					"captures": {
-						"1": {
-							"name": "storage.type.impl.nirqoba"
-						}
-					}
-				},
-				{
-					"name": "meta.goto.nirqoba",
-					"match": "\\b(goto)\\s+([A-Za-z_][A-Za-z0-9_]*)\\b",
-					"captures": {
-						"1": {
-							"name": "keyword.control.flow.nirqoba"
-						},
-						"2": {
-							"name": "entity.name.label.nirqoba"
-						}
-					}
-				},
-				{
-					"name": "meta.label.nirqoba",
-					"match": "^\\s*(?!default\\b)([A-Za-z_][A-Za-z0-9_]*)\\s*(:)\\s*(?=$|//|/\\*)",
-					"captures": {
-						"1": {
-							"name": "entity.name.label.nirqoba"
-						},
-						"2": {
-							"name": "punctuation.separator.colon.nirqoba"
-						}
-					}
-				}
-			]
-		},
-		"keywords": {
-			"patterns": [
-				{
-					"name": "keyword.control.exception.nirqoba",
-					"match": "\\b(attempt)(?!\\s*[(.])\\b"
-				},
-				{
-					"name": "keyword.control.exception.nirqoba",
-					"match": "\\b(resolve)(?!\\s*\\()\\b"
-				},
-				{
-					"name": "keyword.control.exception.nirqoba",
-					"match": "\\b(fetch_error|error_type|fallback)\\b"
-				},
-				{
-					"name": "keyword.operator.logical.nirqoba",
-					"match": "\\bOR\\b"
-				},
-				{
-					"name": "keyword.control.async.nirqoba",
-					"match": "\\b(async|await|launch_io|launch|task_scope|with_timeout)\\b"
-				},
-				{
-					"name": "keyword.control.nirqoba",
-					"match": "\\b(if|else|while|do|for|in|break|continue|return|switch|case|default|match|defer|goto)\\b"
-				},
-				{
-					"name": "keyword.other.where.nirqoba",
-					"match": "\\b(where)\\b"
-				},
-				{
-					"name": "keyword.declaration.function.nirqoba",
-					"match": "\\b(function|fn)\\b"
-				},
-				{
-					"name": "storage.type.declaration.nirqoba",
-					"match": "\\b(struct|enum|class|trait|interface|type)\\b"
-				},
-				{
-					"name": "storage.type.binding.nirqoba",
-					"match": "\\b(let|var|const)\\b"
-				},
-				{
-					"name": "storage.modifier.visibility.nirqoba",
-					"match": "\\b(public|private|protected|extern|static|register)\\b"
-				},
-				{
-					"name": "storage.modifier.calling-convention.nirqoba",
-					"match": "\\b(__cdecl|__stdcall|__fastcall|__win64|__sysv64|__vectorcall)\\b"
-				},
-				{
-					"name": "meta.ownership.resource.nirqoba",
-					"match": "\\b(owned|borrow)(?:\\s+(mut))?\\s+(file|socket|mutex|mapping|secure)\\b",
-					"captures": {
-						"1": {
-							"name": "storage.modifier.ownership.nirqoba"
-						},
-						"2": {
-							"name": "storage.modifier.ownership.nirqoba"
-						},
-						"3": {
-							"name": "storage.modifier.resource.nirqoba"
-						}
-					}
-				},
-				{
-					"name": "storage.modifier.ownership.nirqoba",
-					"match": "\\b(owned)(?=\\s+(?:ptr|file|socket|mutex|mapping|secure)\\b)"
-				},
-				{
-					"name": "storage.modifier.ownership.nirqoba",
-					"match": "\\b(borrow|shared|out)(?=\\s+[A-Za-z_])"
-				},
-				{
-					"name": "storage.modifier.ownership.nirqoba",
-					"match": "\\b(ptr)(?=\\s+[A-Za-z_(])"
-				},
-				{
-					"name": "storage.modifier.ownership.nirqoba",
-					"match": "\\b(mut)(?=\\s+[A-Za-z_])"
-				}
-			]
-		},
-		"constants": {
-			"patterns": [
-				{
-					"name": "constant.language.boolean.nirqoba",
-					"match": "\\b(true|false)\\b"
-				},
-				{
-					"name": "constant.language.null.nirqoba",
-					"match": "\\b(nullptr|NULL)\\b"
-				},
-				{
-					"name": "constant.language.uninit.nirqoba",
-					"match": "\\b(uninit)\\b"
-				},
-				{
-					"name": "variable.language.self.nirqoba",
-					"match": "\\b(self)\\b"
-				},
-				{
-					"name": "variable.language.wildcard.nirqoba",
-					"match": "(?<!\\w)_(?!\\w)"
-				}
-			]
-		},
-		"builtins": {
-			"patterns": [
-				{
-					"name": "support.function.builtin.nirqoba",
-					"match": "\\b(print|input|sizeof)(?=\\s*\\()"
-				},
-				{
-					"name": "meta.builtin.qualified-call.nirqoba",
-					"match": "\\b(memory)(\\.)(profiler)(\\.)([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
-					"captures": {
-						"1": {
-							"name": "support.class.builtin.nirqoba"
-						},
-						"2": {
-							"name": "punctuation.accessor.nirqoba"
-						},
-						"3": {
-							"name": "support.class.builtin.nirqoba"
-						},
-						"4": {
-							"name": "punctuation.accessor.nirqoba"
-						},
-						"5": {
-							"name": "support.function.builtin.nirqoba"
-						}
-					}
-				},
-				{
-					"name": "meta.builtin.qualified-call.nirqoba",
-					"match": "\\b(memory|array|channel|stream|task|mutex|semaphore|file|fs|socket|string|string_builder|text|gc|soa|drop|env|system|time|result)(\\.)([A-Za-z_][A-Za-z0-9_]*)(?=\\s*(?:<|\\())",
-					"captures": {
-						"1": {
-							"name": "support.class.builtin.nirqoba"
-						},
-						"2": {
-							"name": "punctuation.accessor.nirqoba"
-						},
-						"3": {
-							"name": "support.function.builtin.nirqoba"
-						}
-					}
-				},
-				{
-					"name": "meta.builtin.type-call.nirqoba",
-					"match": "\\b(Mutex|Semaphore)(\\.|::)([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
-					"captures": {
-						"1": {
-							"name": "support.type.concurrency.nirqoba"
-						},
-						"2": {
-							"name": "punctuation.accessor.nirqoba"
-						},
-						"3": {
-							"name": "support.function.builtin.nirqoba"
-						}
-					}
-				}
-			]
-		},
-		"types": {
-			"patterns": [
-				{
-					"name": "storage.type.primitive.nirqoba",
-					"match": "\\b(int64|int32|int24|int16|int12|int8|int4|int|uint64|uint32|uint24|uint16|uint12|uint8|uint4|uint|isize|usize|i64|i32|i16|i8|u64|u32|u16|u8|byte|t1|ufloat24|ufloat16|ufloat12|ufloat8|ufloat4|float24|float16|float12|float8|float4|float|double|f64|f32|bool|char|string_owned|string|void)\\b"
-				},
-				{
-					"name": "support.type.concurrency.nirqoba",
-					"match": "\\b(Channel|Stream|Task|Mutex|Semaphore)\\b"
-				},
-				{
-					"name": "support.type.memory.nirqoba",
-					"match": "\\b(managed|dynamic_array|owned_array|owned_ptr|array_view|soa)(?=\\s*<)"
-				},
-				{
-					"name": "support.type.builtin.nirqoba",
-					"match": "\\b(Result|Option|Drop)\\b"
-				},
-				{
-					"name": "support.constant.variant.nirqoba",
-					"match": "\\b(Ok|Err|Some|None)\\b"
-				},
-				{
-					"name": "entity.name.type.nirqoba",
-					"match": "\\b[A-Z][A-Za-z0-9_]*\\b"
-				}
-			]
-		},
-		"functions": {
-			"patterns": [
-				{
-					"name": "entity.name.function.nirqoba",
-					"match": "\\b([a-z_][A-Za-z0-9_]*)(?=\\s*\\()"
-				},
-				{
-					"name": "entity.name.function.nirqoba",
-					"match": "\\b([a-z_][A-Za-z0-9_]*)(?=\\s*<[^<>\\n]+>\\s*\\()"
-				}
-			]
-		},
-		"operators": {
-			"patterns": [
-				{
-					"name": "keyword.operator.comparison.nirqoba",
-					"match": "\\b(is\\s+not|is)\\b"
-				},
-				{
-					"name": "keyword.operator.cast.nirqoba",
-					"match": "\\b(as)\\b"
-				},
-				{
-					"name": "keyword.operator.assignment.compound.nirqoba",
-					"match": "(<<=|>>=|\\+=|-=|\\*=|/=|%=|\\|=|&=|\\^=)"
-				},
-				{
-					"name": "keyword.operator.fat-arrow.nirqoba",
-					"match": "=>"
-				},
-				{
-					"name": "keyword.operator.arrow.nirqoba",
-					"match": "->"
-				},
-				{
-					"name": "keyword.operator.comparison.nirqoba",
-					"match": "(==|!=|<=|>=)"
-				},
-				{
-					"name": "keyword.operator.logical.nirqoba",
-					"match": "(&&|\\|\\|)"
-				},
-				{
-					"name": "keyword.operator.increment-decrement.nirqoba",
-					"match": "(\\+\\+|--)"
-				},
-				{
-					"name": "keyword.operator.arithmetic.nirqoba",
-					"match": "\\*\\*"
-				},
-				{
-					"name": "keyword.operator.bitwise.shift.nirqoba",
-					"match": "(<<|>>)"
-				},
-				{
-					"name": "keyword.operator.assignment.nirqoba",
-					"match": "="
-				},
-				{
-					"name": "keyword.operator.comparison.nirqoba",
-					"match": "[<>]"
-				},
-				{
-					"name": "keyword.operator.arithmetic.nirqoba",
-					"match": "[+\\-*/%]"
-				},
-				{
-					"name": "keyword.operator.logical.nirqoba",
-					"match": "!"
-				},
-				{
-					"name": "keyword.operator.bitwise.nirqoba",
-					"match": "[&|^~]"
-				},
-				{
-					"name": "keyword.operator.variadic.nirqoba",
-					"match": "\\.\\.\\."
-				},
-				{
-					"name": "keyword.operator.propagation.nirqoba",
-					"match": "\\?"
-				}
-			]
-		},
-		"punctuation": {
-			"patterns": [
-				{
-					"name": "punctuation.terminator.statement.nirqoba",
-					"match": ";"
-				},
-				{
-					"name": "punctuation.separator.comma.nirqoba",
-					"match": ","
-				},
-				{
-					"name": "punctuation.accessor.double-colon.nirqoba",
-					"match": "::"
-				},
-				{
-					"name": "punctuation.separator.colon.nirqoba",
-					"match": ":"
-				},
-				{
-					"name": "punctuation.accessor.nirqoba",
-					"match": "\\."
-				},
-				{
-					"name": "punctuation.section.block.begin.nirqoba",
-					"match": "\\{"
-				},
-				{
-					"name": "punctuation.section.block.end.nirqoba",
-					"match": "\\}"
-				},
-				{
-					"name": "punctuation.section.parens.begin.nirqoba",
-					"match": "\\("
-				},
-				{
-					"name": "punctuation.section.parens.end.nirqoba",
-					"match": "\\)"
-				},
-				{
-					"name": "punctuation.section.brackets.begin.nirqoba",
-					"match": "\\["
-				},
-				{
-					"name": "punctuation.section.brackets.end.nirqoba",
-					"match": "\\]"
-				}
-			]
-		}
-	}
+  "name": "Nirqoba",
+  "scopeName": "source.nrqba",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#characters" },
+    { "include": "#annotations" },
+    { "include": "#numbers" },
+    { "include": "#declarations" },
+    { "include": "#keywords" },
+    { "include": "#constants" },
+    { "include": "#builtins" },
+    { "include": "#types" },
+    { "include": "#functions" },
+    { "include": "#operators" },
+    { "include": "#punctuation" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.nirqoba",
+          "begin": "//",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.comment.nirqoba" }
+          },
+          "end": "$"
+        },
+        {
+          "name": "comment.block.documentation.nirqoba",
+          "begin": "/\\*\\*(?!/)",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.comment.begin.nirqoba" }
+          },
+          "end": "\\*/",
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.comment.end.nirqoba" }
+          }
+        },
+        {
+          "name": "comment.block.nirqoba",
+          "begin": "/\\*",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.comment.begin.nirqoba" }
+          },
+          "end": "\\*/",
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.comment.end.nirqoba" }
+          }
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.nirqoba",
+          "begin": "\"",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.nirqoba" }
+          },
+          "end": "\"|(?=$)",
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.nirqoba" }
+          },
+          "patterns": [
+            {
+              "name": "constant.character.escape.nirqoba",
+              "match": "\\\\(?:[ntre\\\\\"'0]|x[0-9a-fA-F]{2})"
+            },
+            {
+              "name": "invalid.illegal.escape.nirqoba",
+              "match": "\\\\."
+            }
+          ]
+        }
+      ]
+    },
+    "characters": {
+      "patterns": [
+        {
+          "name": "string.quoted.single.nirqoba",
+          "begin": "'",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.char.begin.nirqoba" }
+          },
+          "end": "'|(?=$)",
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.char.end.nirqoba" }
+          },
+          "patterns": [
+            {
+              "name": "constant.character.escape.nirqoba",
+              "match": "\\\\(?:[ntre\\\\\"'0]|x[0-9a-fA-F]{2})"
+            },
+            {
+              "name": "invalid.illegal.escape.nirqoba",
+              "match": "\\\\."
+            }
+          ]
+        }
+      ]
+    },
+    "annotations": {
+      "patterns": [
+        {
+          "name": "meta.annotation.repr.nirqoba",
+          "match": "(@)(repr)(\\()(C)(\\))",
+          "captures": {
+            "1": { "name": "punctuation.definition.annotation.nirqoba" },
+            "2": { "name": "storage.type.annotation.nirqoba" },
+            "3": { "name": "punctuation.section.parens.begin.nirqoba" },
+            "4": { "name": "storage.modifier.abi.nirqoba" },
+            "5": { "name": "punctuation.section.parens.end.nirqoba" }
+          }
+        },
+        {
+          "name": "meta.annotation.nirqoba",
+          "match": "(@)([A-Za-z_][A-Za-z0-9_]*)\\b",
+          "captures": {
+            "1": { "name": "punctuation.definition.annotation.nirqoba" },
+            "2": { "name": "storage.type.annotation.nirqoba" }
+          }
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.nirqoba",
+          "match": "\\b0[xX][0-9a-fA-F][0-9a-fA-F_]*(uint(?:64|32|24|16|12|8|4)|int(?:64|32|24|16|12|8|4)|uint|t1|[iu](?:64|32|16|8))?\\b",
+          "captures": {
+            "1": { "name": "storage.type.numeric.nirqoba" }
+          }
+        },
+        {
+          "name": "constant.numeric.binary.nirqoba",
+          "match": "\\b0[bB][01][01_]*(uint(?:64|32|24|16|12|8|4)|int(?:64|32|24|16|12|8|4)|uint|t1|[iu](?:64|32|16|8))?\\b",
+          "captures": {
+            "1": { "name": "storage.type.numeric.nirqoba" }
+          }
+        },
+        {
+          "name": "constant.numeric.float.nirqoba",
+          "match": "\\b[0-9][0-9_]*\\.[0-9][0-9_]*(?:[eE][+-]?[0-9][0-9_]*)?(ufloat(?:24|16|12|8|4)|float(?:24|16|12|8|4)|double|float|f(?:64|32))?\\b",
+          "captures": {
+            "1": { "name": "storage.type.numeric.nirqoba" }
+          }
+        },
+        {
+          "name": "constant.numeric.float.nirqoba",
+          "match": "\\b[0-9][0-9_]*(?:[eE][+-]?[0-9][0-9_]*)(ufloat(?:24|16|12|8|4)|float(?:24|16|12|8|4)|double|float|f(?:64|32))?\\b",
+          "captures": {
+            "1": { "name": "storage.type.numeric.nirqoba" }
+          }
+        },
+        {
+          "name": "constant.numeric.float.nirqoba",
+          "match": "\\b[0-9][0-9_]*(ufloat(?:24|16|12|8|4)|float(?:24|16|12|8|4)|double|float|f(?:64|32))\\b",
+          "captures": {
+            "1": { "name": "storage.type.numeric.nirqoba" }
+          }
+        },
+        {
+          "name": "constant.numeric.integer.nirqoba",
+          "match": "\\b[0-9][0-9_]*(uint(?:64|32|24|16|12|8|4)|int(?:64|32|24|16|12|8|4)|uint|t1|[iu](?:64|32|16|8))?\\b",
+          "captures": {
+            "1": { "name": "storage.type.numeric.nirqoba" }
+          }
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "name": "meta.module.nirqoba",
+          "match": "\\b(module)\\s+([A-Za-z_][A-Za-z0-9_]*)\\b",
+          "captures": {
+            "1": { "name": "keyword.control.module.nirqoba" },
+            "2": { "name": "entity.name.namespace.nirqoba" }
+          }
+        },
+        {
+          "name": "meta.import.nirqoba",
+          "match": "\\b(import)\\s+(?:(\\\")([^\\\"\\n]*)(\\\")|([A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*))(?:\\s+(as)\\s+([A-Za-z_][A-Za-z0-9_]*))?",
+          "captures": {
+            "1": { "name": "keyword.control.import.nirqoba" },
+            "2": { "name": "punctuation.definition.string.begin.nirqoba" },
+            "3": { "name": "string.quoted.double.nirqoba" },
+            "4": { "name": "punctuation.definition.string.end.nirqoba" },
+            "5": { "name": "entity.name.namespace.nirqoba" },
+            "6": { "name": "keyword.other.import.alias.nirqoba" },
+            "7": { "name": "entity.name.namespace.nirqoba" }
+          }
+        },
+        {
+          "name": "meta.function.declaration.nirqoba",
+          "match": "\\b(function)\\s+([A-Za-z_][A-Za-z0-9_]*)\\b",
+          "captures": {
+            "1": { "name": "keyword.declaration.function.nirqoba" },
+            "2": { "name": "entity.name.function.nirqoba" }
+          }
+        },
+        {
+          "name": "meta.type.declaration.nirqoba",
+          "match": "\\b(struct|enum|class|trait|interface|type)\\s+([A-Za-z_][A-Za-z0-9_]*)\\b",
+          "captures": {
+            "1": { "name": "storage.type.declaration.nirqoba" },
+            "2": { "name": "entity.name.type.nirqoba" }
+          }
+        },
+        {
+          "name": "meta.extern.declaration.nirqoba",
+          "match": "\\b(extern)\\s+(\\\"C\\\")\\s+(?:(__cdecl|__stdcall|__fastcall|__win64|__sysv64|__vectorcall)\\s+)?",
+          "captures": {
+            "1": { "name": "storage.modifier.extern.nirqoba" },
+            "2": { "name": "string.quoted.double.nirqoba" },
+            "3": { "name": "storage.modifier.calling-convention.nirqoba" }
+          }
+        },
+        {
+          "name": "meta.impl.declaration.nirqoba",
+          "match": "\\b(impl)(?=\\s*(?:<|[A-Za-z_]))",
+          "captures": {
+            "1": { "name": "storage.type.impl.nirqoba" }
+          }
+        },
+        {
+          "name": "meta.goto.nirqoba",
+          "match": "\\b(goto)\\s+([A-Za-z_][A-Za-z0-9_]*)\\b",
+          "captures": {
+            "1": { "name": "keyword.control.flow.nirqoba" },
+            "2": { "name": "entity.name.label.nirqoba" }
+          }
+        },
+        {
+          "name": "meta.label.nirqoba",
+          "match": "^\\s*(?!default\\b)([A-Za-z_][A-Za-z0-9_]*)\\s*(:)\\s*(?=$|//|/\\*)",
+          "captures": {
+            "1": { "name": "entity.name.label.nirqoba" },
+            "2": { "name": "punctuation.separator.colon.nirqoba" }
+          }
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.exception.nirqoba",
+          "match": "\\b(attempt)(?!\\s*[(.])\\b"
+        },
+        {
+          "name": "keyword.control.exception.nirqoba",
+          "match": "\\b(resolve)(?!\\s*\\()\\b"
+        },
+        {
+          "name": "keyword.control.exception.nirqoba",
+          "match": "\\b(fetch_error|error_type|fallback)\\b"
+        },
+        {
+          "name": "keyword.operator.logical.nirqoba",
+          "match": "\\bOR\\b"
+        },
+        {
+          "name": "keyword.control.async.nirqoba",
+          "match": "\\b(async|await|launch_io|launch|task_scope|with_timeout)\\b"
+        },
+        {
+          "name": "keyword.control.nirqoba",
+          "match": "\\b(if|else|while|do|for|in|break|continue|return|switch|case|default|match|defer|goto)\\b"
+        },
+        {
+          "name": "keyword.other.where.nirqoba",
+          "match": "\\b(where)\\b"
+        },
+        {
+          "name": "keyword.declaration.function.nirqoba",
+          "match": "\\b(function|fn)\\b"
+        },
+        {
+          "name": "storage.type.declaration.nirqoba",
+          "match": "\\b(struct|enum|class|trait|interface|type)\\b"
+        },
+        {
+          "name": "storage.type.binding.nirqoba",
+          "match": "\\b(let|var|const)\\b"
+        },
+        {
+          "name": "storage.modifier.visibility.nirqoba",
+          "match": "\\b(public|private|protected)\\b"
+        },
+        {
+          "name": "storage.modifier.static.nirqoba",
+          "match": "\\b(static)\\b"
+        },
+        {
+          "name": "storage.modifier.register.nirqoba",
+          "match": "\\b(register)\\b"
+        },
+        {
+          "name": "storage.modifier.extern.nirqoba",
+          "match": "\\b(extern)\\b"
+        },
+        {
+          "name": "storage.modifier.calling-convention.nirqoba",
+          "match": "\\b(__cdecl|__stdcall|__fastcall|__win64|__sysv64|__vectorcall)\\b"
+        },
+        {
+          "name": "meta.ownership.resource.nirqoba",
+          "match": "\\b(owned|borrow)(?:\\s+(mut))?\\s+(file|socket|mutex|mapping|secure)\\b",
+          "captures": {
+            "1": { "name": "storage.modifier.ownership.nirqoba" },
+            "2": { "name": "storage.modifier.ownership.nirqoba" },
+            "3": { "name": "storage.modifier.resource.nirqoba" }
+          }
+        },
+        {
+          "name": "storage.modifier.ownership.nirqoba",
+          "match": "\\b(owned)(?=\\s+(?:ptr|file|socket|mutex|mapping|secure)\\b)"
+        },
+        {
+          "name": "storage.modifier.ownership.nirqoba",
+          "match": "\\b(borrow|shared|out)(?=\\s+[A-Za-z_])"
+        },
+        {
+          "name": "storage.modifier.ownership.nirqoba",
+          "match": "\\b(ptr)(?=\\s+[A-Za-z_(])"
+        },
+        {
+          "name": "storage.modifier.ownership.nirqoba",
+          "match": "\\b(mut)(?=\\s+[A-Za-z_])"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.language.boolean.nirqoba",
+          "match": "\\b(true|false)\\b"
+        },
+        {
+          "name": "constant.language.null.nirqoba",
+          "match": "\\b(nullptr|NULL)\\b"
+        },
+        {
+          "name": "constant.language.uninit.nirqoba",
+          "match": "\\b(uninit)\\b"
+        },
+        {
+          "name": "variable.language.self.nirqoba",
+          "match": "\\b(self)\\b"
+        },
+        {
+          "name": "variable.language.wildcard.nirqoba",
+          "match": "(?<!\\w)_(?!\\w)"
+        }
+      ]
+    },
+    "builtins": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.nirqoba",
+          "match": "\\b(print|input|sizeof)(?=\\s*\\()"
+        },
+        {
+          "name": "meta.builtin.qualified-call.nirqoba",
+          "match": "\\b(memory)(\\.)(profiler)(\\.)([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
+          "captures": {
+            "1": { "name": "support.class.builtin.nirqoba" },
+            "2": { "name": "punctuation.accessor.nirqoba" },
+            "3": { "name": "support.class.builtin.nirqoba" },
+            "4": { "name": "punctuation.accessor.nirqoba" },
+            "5": { "name": "support.function.builtin.nirqoba" }
+          }
+        },
+        {
+          "name": "meta.builtin.qualified-call.nirqoba",
+          "match": "\\b(memory|array|channel|stream|task|mutex|semaphore|file|fs|socket|string|string_builder|text|list|hashmap|set|math|gc|soa|drop|env|system|time|result|option)(\\.)([A-Za-z_][A-Za-z0-9_]*)(?=\\s*(?:<[^()\\n]*>\\s*)?\\()",
+          "captures": {
+            "1": { "name": "support.class.builtin.nirqoba" },
+            "2": { "name": "punctuation.accessor.nirqoba" },
+            "3": { "name": "support.function.builtin.nirqoba" }
+          }
+        },
+        {
+          "name": "meta.builtin.type-call.nirqoba",
+          "match": "\\b(Mutex|Semaphore)(\\.|::)([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
+          "captures": {
+            "1": { "name": "support.type.concurrency.nirqoba" },
+            "2": { "name": "punctuation.accessor.nirqoba" },
+            "3": { "name": "support.function.builtin.nirqoba" }
+          }
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.primitive.nirqoba",
+          "match": "\\b(int64|int32|int24|int16|int12|int8|int4|int|uint64|uint32|uint24|uint16|uint12|uint8|uint4|uint|isize|usize|i64|i32|i16|i8|u64|u32|u16|u8|byte|t1|ufloat24|ufloat16|ufloat12|ufloat8|ufloat4|float24|float16|float12|float8|float4|float|double|f64|f32|bool|char|string_owned|string|void)\\b"
+        },
+        {
+          "name": "support.type.concurrency.nirqoba",
+          "match": "\\b(Channel|Stream|Task|Mutex|Semaphore)\\b"
+        },
+        {
+          "name": "support.type.memory.nirqoba",
+          "match": "\\b(managed|dynamic_array|owned_array|owned_ptr|array_view|soa)(?=\\s*<)"
+        },
+        {
+          "name": "support.type.builtin.nirqoba",
+          "match": "\\b(Result|Option|Drop)\\b"
+        },
+        {
+          "name": "support.constant.variant.nirqoba",
+          "match": "\\b(Ok|Err|Some|None)\\b"
+        },
+        {
+          "name": "entity.name.type.nirqoba",
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+        }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "name": "entity.name.function.nirqoba",
+          "match": "\\b([a-z_][A-Za-z0-9_]*)(?=\\s*\\()"
+        },
+        {
+          "name": "entity.name.function.nirqoba",
+          "match": "\\b([a-z_][A-Za-z0-9_]*)(?=\\s*<[^<>\\n]+>\\s*\\()"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.comparison.nirqoba",
+          "match": "\\b(is\\s+not|is)\\b"
+        },
+        {
+          "name": "keyword.operator.cast.nirqoba",
+          "match": "\\b(as)\\b"
+        },
+        {
+          "name": "keyword.operator.assignment.compound.nirqoba",
+          "match": "(<<=|>>=|\\+=|-=|\\*=|/=|%=|\\|=|&=|\\^=)"
+        },
+        {
+          "name": "keyword.operator.fat-arrow.nirqoba",
+          "match": "=>"
+        },
+        {
+          "name": "keyword.operator.arrow.nirqoba",
+          "match": "->"
+        },
+        {
+          "name": "keyword.operator.comparison.nirqoba",
+          "match": "(==|!=|<=|>=)"
+        },
+        {
+          "name": "keyword.operator.logical.nirqoba",
+          "match": "(&&|\\|\\|)"
+        },
+        {
+          "name": "keyword.operator.increment-decrement.nirqoba",
+          "match": "(\\+\\+|--)"
+        },
+        {
+          "name": "keyword.operator.arithmetic.nirqoba",
+          "match": "\\*\\*"
+        },
+        {
+          "name": "keyword.operator.bitwise.shift.nirqoba",
+          "match": "(<<|>>)"
+        },
+        {
+          "name": "keyword.operator.assignment.nirqoba",
+          "match": "="
+        },
+        {
+          "name": "keyword.operator.comparison.nirqoba",
+          "match": "[<>]"
+        },
+        {
+          "name": "keyword.operator.arithmetic.nirqoba",
+          "match": "[+\\-*/%]"
+        },
+        {
+          "name": "keyword.operator.logical.nirqoba",
+          "match": "!"
+        },
+        {
+          "name": "keyword.operator.bitwise.nirqoba",
+          "match": "[&|^~]"
+        },
+        {
+          "name": "keyword.operator.variadic.nirqoba",
+          "match": "\\.\\.\\."
+        },
+        {
+          "name": "keyword.operator.propagation.nirqoba",
+          "match": "\\?"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.terminator.statement.nirqoba",
+          "match": ";"
+        },
+        {
+          "name": "punctuation.separator.comma.nirqoba",
+          "match": ","
+        },
+        {
+          "name": "punctuation.accessor.double-colon.nirqoba",
+          "match": "::"
+        },
+        {
+          "name": "punctuation.separator.colon.nirqoba",
+          "match": ":"
+        },
+        {
+          "name": "punctuation.accessor.nirqoba",
+          "match": "\\."
+        },
+        {
+          "name": "punctuation.section.block.begin.nirqoba",
+          "match": "\\{"
+        },
+        {
+          "name": "punctuation.section.block.end.nirqoba",
+          "match": "\\}"
+        },
+        {
+          "name": "punctuation.section.parens.begin.nirqoba",
+          "match": "\\("
+        },
+        {
+          "name": "punctuation.section.parens.end.nirqoba",
+          "match": "\\)"
+        },
+        {
+          "name": "punctuation.section.brackets.begin.nirqoba",
+          "match": "\\["
+        },
+        {
+          "name": "punctuation.section.brackets.end.nirqoba",
+          "match": "\\]"
+        }
+      ]
+    }
+  }
 }

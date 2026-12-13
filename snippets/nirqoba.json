@@ -1,0 +1,232 @@
+{
+  "Function declaration": {
+    "prefix": "fn",
+    "body": [
+      "${1:int} function ${2:name}(${3:int value}) {",
+      "\t${4:return 0;}",
+      "}"
+    ],
+    "description": "Nirqoba function with a return type before the function keyword."
+  },
+  "Main function": {
+    "prefix": "main",
+    "body": [
+      "int function main() {",
+      "\t${1}",
+      "\treturn 0;",
+      "}"
+    ],
+    "description": "Program entry point."
+  },
+  "Module declaration": {
+    "prefix": "module",
+    "body": ["module ${1:app};"],
+    "description": "Module declaration at the top of a .nrqba file."
+  },
+  "Import": {
+    "prefix": "import",
+    "body": ["import ${1:list};"],
+    "description": "Import a module."
+  },
+  "Import with alias": {
+    "prefix": "importas",
+    "body": ["import ${1:module} as ${2:alias};"],
+    "description": "Import a module or path under a local alias."
+  },
+  "Struct": {
+    "prefix": "struct",
+    "body": [
+      "struct ${1:Point} {",
+      "\tpublic ${2:int} ${3:x};",
+      "\tpublic ${4:int} ${5:y};",
+      "}"
+    ],
+    "description": "Value-type struct with public fields."
+  },
+  "Enum": {
+    "prefix": "enum",
+    "body": [
+      "enum ${1:Shape} {",
+      "\t${2:Circle}(${3:int}),",
+      "\t${4:Rect}(${5:int}, ${6:int}),",
+      "\t${7:Point}",
+      "}"
+    ],
+    "description": "Enum with data-carrying variants."
+  },
+  "Class": {
+    "prefix": "class",
+    "body": [
+      "class ${1:Counter} {",
+      "\tprivate int ${2:count};",
+      "",
+      "\tpublic static function new(int start) -> ${1:Counter} {",
+      "\t\treturn ${1:Counter} { ${2:count}: start };",
+      "\t}",
+      "",
+      "\tpublic int function ${3:next}() {",
+      "\t\tself.${2:count} = self.${2:count} + 1;",
+      "\t\treturn self.${2:count};",
+      "\t}",
+      "}"
+    ],
+    "description": "Class with a static constructor and an instance method."
+  },
+  "Interface": {
+    "prefix": "interface",
+    "body": [
+      "interface ${1:Sized} {",
+      "\t${2:int} function ${3:size}();",
+      "}"
+    ],
+    "description": "Behavioral contract implemented with impl."
+  },
+  "Implementation": {
+    "prefix": "impl",
+    "body": [
+      "impl ${1:Sized} for ${2:Type} {",
+      "\t${3:int} function ${4:size}() {",
+      "\t\t${5:return 0;}",
+      "\t}",
+      "}"
+    ],
+    "description": "Implement an interface for a type."
+  },
+  "If / else": {
+    "prefix": "if",
+    "body": [
+      "if (${1:condition}) {",
+      "\t${2}",
+      "} else {",
+      "\t${3}",
+      "}"
+    ],
+    "description": "Conditional block with an else branch."
+  },
+  "While loop": {
+    "prefix": "while",
+    "body": [
+      "while (${1:condition}) {",
+      "\t${2}",
+      "}"
+    ],
+    "description": "Pre-condition loop."
+  },
+  "For loop": {
+    "prefix": "for",
+    "body": [
+      "for (var ${1:i} = 0; ${1:i} < ${2:n}; ${1:i} += 1) {",
+      "\t${3}",
+      "}"
+    ],
+    "description": "C-style counted loop."
+  },
+  "Switch statement": {
+    "prefix": "switch",
+    "body": [
+      "switch (${1:value}) {",
+      "\tcase ${2:0}: {",
+      "\t\t${3}",
+      "\t}",
+      "\tdefault: {",
+      "\t\t${4}",
+      "\t}",
+      "}"
+    ],
+    "description": "Switch statement without fallthrough."
+  },
+  "Match expression": {
+    "prefix": "match",
+    "body": [
+      "let ${1:int} ${2:result} = match ${3:value} {",
+      "\t${4:Value.Empty} => ${5:0},",
+      "\t_ => ${6:0}",
+      "};"
+    ],
+    "description": "Exhaustive match expression bound to a variable."
+  },
+  "Async function": {
+    "prefix": "async",
+    "body": [
+      "async ${1:int} function ${2:name}(${3}) {",
+      "\t${4}",
+      "\treturn 0;",
+      "}"
+    ],
+    "description": "Async function."
+  },
+  "Task scope": {
+    "prefix": "task",
+    "body": [
+      "task_scope {",
+      "\tTask<${1:int}> ${2:task} = launch ${3:producer}();",
+      "\tlet ${1:int} ${4:value} = await ${2:task};",
+      "}"
+    ],
+    "description": "Structured concurrency scope with a launched task."
+  },
+  "Attempt with fetch_error": {
+    "prefix": "attempt",
+    "body": [
+      "let ${1:int} ${2:value} = attempt ${3:call}() fetch_error {",
+      "\terror_type ${4:Error} OR ${5:OtherError}: fallback ${6:0};",
+      "};"
+    ],
+    "description": "Error recovery on a fallible call."
+  },
+  "Grouped attempt with resolve": {
+    "prefix": "attemptblock",
+    "body": [
+      "let ${1:int} ${2:value} = attempt {",
+      "\tlet ${3:int} ${4:first} = attempt ${5:call}();",
+      "\tresolve ${4:first} + 1;",
+      "} fetch_error {",
+      "\terror_type ${6:Error}: fallback ${7:0};",
+      "};"
+    ],
+    "description": "Multi-step error handling with a success value."
+  },
+  "Immutable variable": {
+    "prefix": "let",
+    "body": ["let ${1:int} ${2:name} = ${3:0};"],
+    "description": "Immutable local binding."
+  },
+  "Mutable variable": {
+    "prefix": "var",
+    "body": ["var ${1:int} ${2:name} = ${3:0};"],
+    "description": "Mutable local binding."
+  },
+  "Constant": {
+    "prefix": "const",
+    "body": ["const ${1:int} ${2:MAX} = ${3:100};"],
+    "description": "Compile-time constant."
+  },
+  "Pointer": {
+    "prefix": "ptr",
+    "body": ["var ptr ${1:int} ${2:name} = &${3:value};"],
+    "description": "Pointer variable using the ptr T syntax."
+  },
+  "Defer cleanup": {
+    "prefix": "defer",
+    "body": ["defer ${1:memory.deallocate(buffer)};"],
+    "description": "Run cleanup when the enclosing scope exits."
+  },
+  "Extern C declaration": {
+    "prefix": "extern",
+    "body": [
+      "extern \"C\" ${1:__cdecl} ${2:int32} function ${3:name}(${4:ptr byte fmt});"
+    ],
+    "description": "External C ABI function declaration."
+  },
+  "Documentation comment": {
+    "prefix": "doc",
+    "body": [
+      "/**",
+      " * ${1:Summary}",
+      " *",
+      " * ${2:Details}",
+      " */"
+    ],
+    "description": "Documentation block comment."
+  }
+}
