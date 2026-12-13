@@ -1,0 +1,305 @@
+'use strict';
+
+const test = require('node:test');
+const after = require('node:test').after;
+const assert = require('node:assert/strict');
+const Module = require('node:module');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const FORBIDDEN_MODULES = new Set([
+  'child_process',
+  'cluster',
+  'dgram',
+  'dns',
+  'http',
+  'https',
+  'net',
+  'tls',
+  'worker_threads'
+]);
+
+const registrations = [];
+
+class Range {
+  constructor(startLine, startCharacter, endLine, endCharacter) {
+    this.start = { line: startLine, character: startCharacter };
+    this.end = { line: endLine, character: endCharacter };
+  }
+}
+
+class DocumentSymbol {
+  constructor(name, detail, kind, range, selectionRange) {
+    this.name = name;
+    this.detail = detail;
+    this.kind = kind;
+    this.range = range;
+    this.selectionRange = selectionRange;
+    this.children = [];
+  }
+}
+
+class CompletionItem {
+  constructor(label, kind) {
+    this.label = label;
+    this.kind = kind;
+  }
+}
+
+class MarkdownString {
+  constructor(value = '') {
+    this.value = value;
+  }
+
+  appendMarkdown(value) {
+    this.value += value;
+    return this;
+  }
+
+  appendCodeblock(value) {
+    this.value += `\n\n\`\`\`\n${value}\n\`\`\``;
+    return this;
+  }
+}
+
+class Hover {
+  constructor(contents, range) {
+    this.contents = contents;
+    this.range = range;
+  }
+}
+
+const SymbolKind = {
+  Module: 1,
+  Object: 2,
+  Class: 3,
+  Method: 4,
+  Field: 5,
+  Enum: 6,
+  Interface: 7,
+  Struct: 8,
+  Function: 9,
+  EnumMember: 10,
+  Variable: 11
+};
+
+const CompletionItemKind = {
+  Keyword: 1,
+  TypeParameter: 2,
+  Function: 3,
+  Module: 4,
+  Method: 5,
+  Field: 6
+};
+
+const fakeVscode = {
+  Range,
+  DocumentSymbol,
+  CompletionItem,
+  MarkdownString,
+  Hover,
+  SymbolKind,
+  CompletionItemKind,
+  languages: {
+    registerDocumentSymbolProvider(selector, provider, metadata) {
+      registrations.push({ type: 'symbols', selector, provider, metadata });
+      return { dispose() {} };
+    },
+    registerCompletionItemProvider(selector, provider) {
+      registrations.push({ type: 'completion', selector, provider });
+      return { dispose() {} };
+    },
+    registerHoverProvider(selector, provider) {
+      registrations.push({ type: 'hover', selector, provider });
+      return { dispose() {} };
+    }
+  }
+};
+
+const originalLoad = Module._load;
+Module._load = function load(request, parent, isMain) {
+  if (request === 'vscode') {
+    return fakeVscode;
+  }
+  if (
+    FORBIDDEN_MODULES.has(request) ||
+    request.startsWith('vscode-languageserver') ||
+    request.startsWith('vscode-languageclient')
+  ) {
+    throw new Error(`offline violation: ${request}`);
+  }
+  return originalLoad.call(this, request, parent, isMain);
+};
+
+const extension = require('../src/extension');
+
+after(() => {
+  Module._load = originalLoad;
+});
+
+function makeDocument(text) {
+  const lines = text.split(/\r?\n/);
+  return {
+    languageId: 'nirqoba',
+    uri: { scheme: 'file', fsPath: 'file:///example.nrqba' },
+    lineCount: lines.length,
+    getText: () => text,
+    lineAt(line) {
+      return { text: lines[line] || '' };
+    },
+    offsetAt(position) {
+      let offset = 0;
+      for (let index = 0; index < position.line; index += 1) {
+        offset += lines[index].length + 1;
+      }
+      return offset + position.character;
+    }
+  };
+}
+
+test('activation registers local providers without network or child processes', () => {
+  const context = { subscriptions: [] };
+  extension.activate(context);
+
+  assert.equal(context.subscriptions.length, 3);
+  assert.deepEqual(
+    registrations.map((entry) => entry.type),
+    ['symbols', 'completion', 'hover']
+  );
+
+  for (const registration of registrations) {
+    assert.deepEqual(registration.selector, { language: 'nirqoba' });
+  }
+
+  assert.equal(typeof extension.deactivate, 'function');
+  extension.deactivate();
+});
+
+test('document symbol provider returns an outline from a real fixture', () => {
+  const registration = registrations.find((entry) => entry.type === 'symbols');
+  assert.ok(registration);
+
+  const text = fs.readFileSync(path.join(__dirname, 'fixtures', 'declarations.nrqba'), 'utf8');
+  const symbols = registration.provider.provideDocumentSymbols(makeDocument(text));
+  const names = symbols.map((symbol) => symbol.name);
+
+  assert.ok(names.includes('declarations'));
+  assert.ok(names.includes('Counter'));
+  assert.ok(names.includes('area'));
+
+  const counter = symbols.find((symbol) => symbol.name === 'Counter');
+  assert.equal(counter.kind, SymbolKind.Class);
+  assert.ok(counter.children.some((child) => child.name === 'next'));
+  assert.ok(counter.range.end.line > counter.range.start.line);
+});
+
+test('document symbols use exact parser ranges and selection ranges', () => {
+  const registration = registrations.find((entry) => entry.type === 'symbols');
+  const text = fs.readFileSync(path.join(__dirname, 'fixtures', 'declarations.nrqba'), 'utf8');
+  const document = makeDocument(text);
+  const symbols = registration.provider.provideDocumentSymbols(document);
+  const point = symbols.find((symbol) => symbol.name === 'Point');
+  const shape = symbols.find((symbol) => symbol.name === 'Shape');
+  const counter = symbols.find((symbol) => symbol.name === 'Counter');
+  const impl = symbols.find((symbol) => symbol.kind === SymbolKind.Object);
+
+  assert.ok(point);
+  assert.equal(point.kind, SymbolKind.Struct);
+  assert.ok(point.range.start.line < point.selectionRange.start.line);
+  assert.ok(point.range.end.line >= point.selectionRange.end.line);
+  assert.ok(point.children.every((child) => child.kind === SymbolKind.Field));
+
+  assert.ok(shape);
+  assert.equal(shape.kind, SymbolKind.Enum);
+  assert.ok(shape.children.every((child) => child.kind === SymbolKind.EnumMember));
+
+  assert.ok(counter);
+  assert.ok(counter.children.some((child) => child.name === 'next' && child.kind === SymbolKind.Method));
+
+  assert.ok(impl);
+  assert.ok(impl.children.some((child) => child.name === 'size' && child.kind === SymbolKind.Method));
+
+  const all = [];
+  const visit = (list) => {
+    for (const symbol of list) {
+      all.push(`${symbol.name}:${symbol.range.start.line}:${symbol.range.start.character}`);
+      visit(symbol.children);
+    }
+  };
+  visit(symbols);
+  assert.equal(new Set(all).size, all.length);
+});
+
+test('completion provider applies syntactic context', () => {
+  const registration = registrations.find((entry) => entry.type === 'completion');
+  const provider = registration.provider;
+
+  const importDoc = makeDocument('import ');
+  const imports = provider.provideCompletionItems(importDoc, { line: 0, character: 7 });
+  const importLabels = imports.map((item) => item.label);
+  assert.ok(importLabels.includes('memory'));
+  assert.ok(!importLabels.includes('function'));
+  assert.equal(imports.find((item) => item.label === 'memory').kind, CompletionItemKind.Module);
+
+  const memberDoc = makeDocument('memory.');
+  const members = provider.provideCompletionItems(memberDoc, { line: 0, character: 7 });
+  const memberLabels = members.map((item) => item.label);
+  assert.ok(memberLabels.includes('allocate'));
+  assert.ok(!memberLabels.includes('function'));
+
+  const letDoc = makeDocument('let ');
+  const types = provider.provideCompletionItems(letDoc, { line: 0, character: 4 });
+  assert.ok(types.some((item) => item.label === 'int' && item.kind === CompletionItemKind.TypeParameter));
+  assert.ok(!types.some((item) => item.label === 'function'));
+
+  const declarationDoc = makeDocument('int function ');
+  assert.deepEqual(
+    provider.provideCompletionItems(declarationDoc, { line: 0, character: 13 }),
+    []
+  );
+});
+
+test('completion provider returns static keyword, type and built-in items', () => {
+  const registration = registrations.find((entry) => entry.type === 'completion');
+  assert.ok(registration);
+
+  const items = registration.provider.provideCompletionItems();
+  const labels = items.map((item) => item.label);
+
+  assert.ok(labels.includes('function'));
+  assert.ok(labels.includes('Result'));
+  assert.ok(labels.includes('memory'));
+  assert.ok(items.every((item) => typeof item.documentation === 'string'));
+});
+
+test('hover provider renders signatures and examples for members', () => {
+  const registration = registrations.find((entry) => entry.type === 'hover');
+  const document = makeDocument('memory.allocate<Cell>(4);');
+  const hover = registration.provider.provideHover(document, { line: 0, character: 10 });
+
+  assert.ok(hover);
+  assert.match(hover.contents.value, /memory\.allocate/);
+  assert.match(hover.contents.value, /Allocates memory/i);
+  assert.match(hover.contents.value, /memory\.allocate<Cell>/);
+  assert.equal(hover.range.start.character, 7);
+  assert.equal(hover.range.end.character, 15);
+});
+
+test('hover provider uses bundled documentation only', () => {
+  const registration = registrations.find((entry) => entry.type === 'hover');
+  assert.ok(registration);
+
+  const document = makeDocument('int function area(Shape s) {');
+  const hover = registration.provider.provideHover(document, { line: 0, character: 6 });
+
+  assert.ok(hover);
+  assert.match(hover.contents.value, /function/);
+  assert.match(hover.contents.value, /return type/i);
+  assert.equal(hover.range.start.character, 4);
+  assert.equal(hover.range.end.character, 12);
+
+  assert.equal(
+    registration.provider.provideHover(makeDocument('int unknown_word = 1;'), { line: 0, character: 6 }),
+    undefined
+  );
+});

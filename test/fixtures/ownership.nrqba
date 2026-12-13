@@ -1,0 +1,31 @@
+module ownership;
+
+struct Game {
+    public int score;
+}
+
+void function raise_score(borrow mut ptr Game g, int amount) {
+    (*g).score += amount;
+}
+
+int function read_score(borrow ptr Game g) {
+    return (*g).score;
+}
+
+int function main() {
+    var Game game = Game { score: 0 };
+    raise_score(&game, 10);
+    let int score = read_score(&game);
+
+    var ptr Game held = &game;
+    (*held).score += 1;
+
+    var int[4] fixed = [1, 2, 3, 4];
+    var int total = 0;
+    for (var i = 0; i < 4; i += 1) {
+        total += fixed[i];
+    }
+
+    print(score + total);
+    return 0;
+}

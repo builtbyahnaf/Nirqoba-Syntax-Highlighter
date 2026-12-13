@@ -1,0 +1,33 @@
+module basics;
+
+import env;
+import list;
+import string;
+import result;
+import "lib/std/math" as math_lib;
+
+/** Entry point for the highlighting fixture. */
+int function main() {
+    let string greeting = "hello, nirqoba\n";
+    let char letter = 'N';
+    let char quote = '\'';
+    let char escape = '\x1b';
+    let string ansi = "\e[31mred\x1b[0m";
+    let int decimal = 1_000_000;
+    let int hex = 0xDEAD_BEEF;
+    let int binary = 0b1100_1010;
+    let double pi = 3.14159;
+    let double sci = 6.022e23;
+    let uint32 wide = 0xFF_FFuint32;
+    let double narrow = 1.5float;
+
+    /* Block comments do not nest in Nirqoba. */
+    print(greeting);
+    print(letter);
+    print(quote);
+    print(escape);
+    print(ansi);
+    print(decimal + hex + binary);
+    print(pi + sci + (wide as double) + narrow);
+    return 0;
+}

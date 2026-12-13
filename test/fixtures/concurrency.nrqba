@@ -1,0 +1,26 @@
+module concurrency;
+
+async int function producer(Channel<int> ch) {
+    bool first = await channel.send(ch, 10);
+    bool second = await channel.send(ch, 20);
+    channel.close(ch);
+    print(first && second);
+    return 0;
+}
+
+int function main() {
+    var ch = channel.create<int>(4);
+    defer channel.release(ch);
+
+    task_scope {
+        Task<int> job = launch producer(ch);
+        var int item = 0;
+        while (await channel.receive(ch, &item)) {
+            print(item);
+        }
+        let int done = await job;
+        print(done);
+    }
+
+    return 0;
+}

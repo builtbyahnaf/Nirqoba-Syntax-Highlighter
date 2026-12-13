@@ -1,0 +1,62 @@
+module multiline;
+
+import list;
+
+struct Wheel {
+    public double x;
+    public double y;
+}
+
+struct Game {
+    public Wheel wheel;
+}
+
+void function forces(
+    borrow mut ptr Game g,
+    double left,
+    double right,
+    double dt
+) {
+    if (left > 0.0) {
+        while (left > right) {
+            left = left - dt;
+            if (left < right) {
+                break;
+            }
+        }
+    } else {
+        right += dt;
+    }
+}
+
+int function nested(int value) {
+    var int total = 0;
+    if (value > 0) {
+        while (value > 0) {
+            switch (value % 3) {
+                case 0: {
+                    total += 3;
+                }
+                case 1: {
+                    total += 5;
+                }
+                default: {
+                    total += 7;
+                }
+            }
+            value -= 1;
+        }
+    }
+    return total;
+}
+
+int function sum_list(list.List<int> values) {
+    var int total = 0;
+    var int i = 0;
+    let int length = list.list_len<int>(&values);
+    while (i < length) {
+        total += list.list_get<int>(&values, i);
+        i += 1;
+    }
+    return total;
+}

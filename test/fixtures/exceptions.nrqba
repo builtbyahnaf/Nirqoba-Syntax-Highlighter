@@ -1,0 +1,40 @@
+module exceptions;
+
+import result;
+
+enum ParseErr {
+    Empty,
+    OutOfRange
+}
+
+result.Result<int, ParseErr> function check_value(int n) {
+    if (n == 0) {
+        return result.err(ParseErr.Empty);
+    }
+    if (n > 100) {
+        return result.err(ParseErr.OutOfRange);
+    }
+    return result.ok(n);
+}
+
+int function load_or_default(int n) {
+    let int value = attempt check_value(n) fetch_error {
+        error_type Empty OR OutOfRange: fallback 1;
+    };
+    return value;
+}
+
+int function grouped(int n) {
+    let int value = attempt {
+        let int first = attempt check_value(n);
+        resolve first + 1;
+    } fetch_error {
+        error_type Empty: fallback 0;
+    };
+    return value;
+}
+
+int function propagated(int n) {
+    let int checked = check_value(n)?;
+    return checked;
+}

@@ -1,0 +1,93 @@
+module declarations;
+
+import list;
+import result;
+
+type Handle = ptr void;
+
+@repr(C)
+struct Point {
+    public int32 x;
+    public int32 y;
+}
+
+struct Game {
+    public int score;
+    public owned ptr list.List<int> items;
+}
+
+enum Shape {
+    Circle(int),
+    Rect(int, int),
+    Point
+}
+
+interface Sized {
+    int function size();
+}
+
+impl Sized for Point {
+    int function size() {
+        return 8;
+    }
+}
+
+class Counter {
+    private int count;
+
+    public static function new(int start) -> Counter {
+        return Counter { count: start };
+    }
+
+    public int function next() {
+        self.count = self.count + 1;
+        return self.count;
+    }
+}
+
+T function identity<T>(T value) {
+    return value;
+}
+
+string function describe<T>(T value) where T: Sized {
+    return "sized";
+}
+
+int function area(Shape s) {
+    return match s {
+        Shape.Circle(int r) => r * r,
+        Shape.Rect(int w, int h) => w * h,
+        Shape.Point => 0
+    };
+}
+
+int function kind(Shape s) {
+    switch (s) {
+        case Shape.Circle(int r): {
+            return r;
+        }
+        case Shape.Rect(int w, int h): {
+            return w * h;
+        }
+        case Shape.Point: {
+            return 0;
+        }
+        default: {
+            return 0;
+        }
+    }
+}
+
+extern "C" __stdcall void function Sleep(uint32 ms);
+extern "C" __cdecl int32 function printf(ptr byte fmt, ...);
+
+int function main() {
+    var Counter counter = Counter.new(0);
+    let int next = counter.next();
+    let Handle handle = nullptr;
+    print(next);
+    print(handle);
+    print(area(Shape.Point));
+    print(kind(Shape.Point));
+    return 0;
+}
