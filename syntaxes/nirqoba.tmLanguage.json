@@ -107,7 +107,7 @@
 					"patterns": [
 						{
 							"name": "constant.character.escape.nirqoba",
-							"match": "\\\\[ntr\\\\\"0]"
+							"match": "\\\\(?:[ntre\\\\\"0]|x[0-9a-fA-F]{2})"
 						},
 						{
 							"name": "invalid.illegal.escape.nirqoba",
@@ -136,7 +136,7 @@
 					"patterns": [
 						{
 							"name": "constant.character.escape.nirqoba",
-							"match": "\\\\[ntr\\\\'0]"
+							"match": "\\\\(?:[ntre\\\\'0]|x[0-9a-fA-F]{2})"
 						},
 						{
 							"name": "invalid.illegal.escape.nirqoba",
@@ -148,6 +148,27 @@
 		},
 		"annotations": {
 			"patterns": [
+				{
+					"name": "meta.annotation.repr.nirqoba",
+					"match": "(@)(repr)(\\()(C)(\\))",
+					"captures": {
+						"1": {
+							"name": "punctuation.definition.annotation.nirqoba"
+						},
+						"2": {
+							"name": "storage.type.annotation.nirqoba"
+						},
+						"3": {
+							"name": "punctuation.section.parens.begin.nirqoba"
+						},
+						"4": {
+							"name": "storage.modifier.abi.nirqoba"
+						},
+						"5": {
+							"name": "punctuation.section.parens.end.nirqoba"
+						}
+					}
+				},
 				{
 					"name": "meta.annotation.nirqoba",
 					"match": "(@)(Nullable|[A-Za-z_][A-Za-z0-9_]*)\\b",
@@ -166,7 +187,7 @@
 			"patterns": [
 				{
 					"name": "constant.numeric.hex.nirqoba",
-					"match": "\\b0[xX][0-9a-fA-F][0-9a-fA-F_]*(i(?:8|16|32|64)|u(?:8|16|32|64))?\\b",
+					"match": "\\b0[xX][0-9a-fA-F][0-9a-fA-F_]*(uint(?:64|32|24|16|12|8|4)|int(?:64|32|24|16|12|8|4)|uint|t1|[iu](?:64|32|16|8))?\\b",
 					"captures": {
 						"1": {
 							"name": "storage.type.numeric.nirqoba"
@@ -175,7 +196,7 @@
 				},
 				{
 					"name": "constant.numeric.binary.nirqoba",
-					"match": "\\b0[bB][01][01_]*(i(?:8|16|32|64)|u(?:8|16|32|64))?\\b",
+					"match": "\\b0[bB][01][01_]*(uint(?:64|32|24|16|12|8|4)|int(?:64|32|24|16|12|8|4)|uint|t1|[iu](?:64|32|16|8))?\\b",
 					"captures": {
 						"1": {
 							"name": "storage.type.numeric.nirqoba"
@@ -184,7 +205,7 @@
 				},
 				{
 					"name": "constant.numeric.float.nirqoba",
-					"match": "\\b[0-9][0-9_]*\\.[0-9][0-9_]*(?:[eE][+-]?[0-9][0-9_]*)?(f(?:32|64))?\\b",
+					"match": "\\b[0-9][0-9_]*\\.[0-9][0-9_]*(?:[eE][+-]?[0-9][0-9_]*)?(ufloat(?:24|16|12|8|4)|float(?:24|16|12|8|4)|double|float|f(?:64|32))?\\b",
 					"captures": {
 						"1": {
 							"name": "storage.type.numeric.nirqoba"
@@ -193,7 +214,7 @@
 				},
 				{
 					"name": "constant.numeric.float.nirqoba",
-					"match": "\\b[0-9][0-9_]*(?:[eE][+-]?[0-9][0-9_]*)(f(?:32|64))?\\b",
+					"match": "\\b[0-9][0-9_]*(?:[eE][+-]?[0-9][0-9_]*)(ufloat(?:24|16|12|8|4)|float(?:24|16|12|8|4)|double|float|f(?:64|32))?\\b",
 					"captures": {
 						"1": {
 							"name": "storage.type.numeric.nirqoba"
@@ -202,7 +223,7 @@
 				},
 				{
 					"name": "constant.numeric.float.nirqoba",
-					"match": "\\b[0-9][0-9_]*(f(?:32|64))\\b",
+					"match": "\\b[0-9][0-9_]*(ufloat(?:24|16|12|8|4)|float(?:24|16|12|8|4)|double|float|f(?:64|32))\\b",
 					"captures": {
 						"1": {
 							"name": "storage.type.numeric.nirqoba"
@@ -211,7 +232,7 @@
 				},
 				{
 					"name": "constant.numeric.integer.nirqoba",
-					"match": "\\b[0-9][0-9_]*(i(?:8|16|32|64)|u(?:8|16|32|64))?\\b",
+					"match": "\\b[0-9][0-9_]*(uint(?:64|32|24|16|12|8|4)|int(?:64|32|24|16|12|8|4)|uint|t1|[iu](?:64|32|16|8))?\\b",
 					"captures": {
 						"1": {
 							"name": "storage.type.numeric.nirqoba"
@@ -272,7 +293,7 @@
 				},
 				{
 					"name": "meta.type.declaration.nirqoba",
-					"match": "\\b(struct|enum|class|trait|interface)\\s+([A-Za-z_][A-Za-z0-9_]*)\\b",
+					"match": "\\b(struct|enum|class|trait|interface|type)\\s+([A-Za-z_][A-Za-z0-9_]*)\\b",
 					"captures": {
 						"1": {
 							"name": "storage.type.declaration.nirqoba"
@@ -353,7 +374,7 @@
 				},
 				{
 					"name": "storage.type.declaration.nirqoba",
-					"match": "\\b(struct|enum|class|trait|interface)\\b"
+					"match": "\\b(struct|enum|class|trait|interface|type)\\b"
 				},
 				{
 					"name": "storage.type.binding.nirqoba",
@@ -361,7 +382,11 @@
 				},
 				{
 					"name": "storage.modifier.visibility.nirqoba",
-					"match": "\\b(public|private|protected|extern)\\b"
+					"match": "\\b(public|private|protected|extern|static|register)\\b"
+				},
+				{
+					"name": "storage.modifier.calling-convention.nirqoba",
+					"match": "\\b(__cdecl|__stdcall|__fastcall|__win64|__sysv64|__vectorcall)\\b"
 				},
 				{
 					"name": "meta.ownership.resource.nirqoba",
@@ -449,7 +474,7 @@
 				},
 				{
 					"name": "meta.builtin.qualified-call.nirqoba",
-					"match": "\\b(memory|array|channel|stream|task|mutex|semaphore|file|socket|string|string_builder|gc|soa|drop|env|system|time|result)(\\.)([A-Za-z_][A-Za-z0-9_]*)(?=\\s*(?:<|\\())",
+					"match": "\\b(memory|array|channel|stream|task|mutex|semaphore|file|fs|socket|string|string_builder|text|gc|soa|drop|env|system|time|result)(\\.)([A-Za-z_][A-Za-z0-9_]*)(?=\\s*(?:<|\\())",
 					"captures": {
 						"1": {
 							"name": "support.class.builtin.nirqoba"
@@ -464,7 +489,7 @@
 				},
 				{
 					"name": "meta.builtin.type-call.nirqoba",
-					"match": "\\b(Mutex|Semaphore)(\\.)([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
+					"match": "\\b(Mutex|Semaphore)(\\.|::)([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
 					"captures": {
 						"1": {
 							"name": "support.type.concurrency.nirqoba"
@@ -483,7 +508,7 @@
 			"patterns": [
 				{
 					"name": "storage.type.primitive.nirqoba",
-					"match": "\\b(int|i8|i16|i32|i64|u8|u16|u32|u64|byte|f32|f64|bool|char|string_owned|string|void)\\b"
+					"match": "\\b(int64|int32|int24|int16|int12|int8|int4|int|uint64|uint32|uint24|uint16|uint12|uint8|uint4|uint|isize|usize|i64|i32|i16|i8|u64|u32|u16|u8|byte|t1|ufloat24|ufloat16|ufloat12|ufloat8|ufloat4|float24|float16|float12|float8|float4|float|double|f64|f32|bool|char|string_owned|string|void)\\b"
 				},
 				{
 					"name": "support.type.concurrency.nirqoba",
@@ -582,6 +607,10 @@
 					"match": "[&|^~]"
 				},
 				{
+					"name": "keyword.operator.variadic.nirqoba",
+					"match": "\\.\\.\\."
+				},
+				{
 					"name": "keyword.operator.propagation.nirqoba",
 					"match": "\\?"
 				}
@@ -596,6 +625,10 @@
 				{
 					"name": "punctuation.separator.comma.nirqoba",
 					"match": ","
+				},
+				{
+					"name": "punctuation.accessor.double-colon.nirqoba",
+					"match": "::"
 				},
 				{
 					"name": "punctuation.separator.colon.nirqoba",
