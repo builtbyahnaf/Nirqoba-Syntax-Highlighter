@@ -1,65 +1,132 @@
-# nirqoba-syntax-highlighter README
+# Nirqoba for VS Code
 
-This is the README for your extension "nirqoba-syntax-highlighter". After writing up a brief description, we recommend including the following sections.
+Offline language support for **Nirqoba**, a general-purpose programming language. The extension gives `.nrqba` files syntax highlighting, comment and bracket behaviour, smart indentation, folding, snippets, an outline, context-aware completion and bundled hover help.
+
+## Fully offline
+
+This extension is self-contained. It uses only the VS Code API, bundled grammar files, bundled snippets and local JavaScript modules.
+
+It does **not** use or need:
+
+- a language server or LSP client;
+- the Nirqoba compiler;
+- an external executable;
+- a background process;
+- a network connection or remote service;
+- downloaded language tooling.
+
+Every editor feature works immediately after installation, with no other setup.
+
+## Language identity
+
+| Item | Value |
+| --- | --- |
+| Language name | Nirqoba |
+| Language ID | `nirqoba` |
+| File extension | `.nrqba` |
+| TextMate scope | `source.nrqba` |
 
 ## Features
 
-Describe specific features of your extension including screenshots of your extension in action. Image paths are relative to this README file.
+### Syntax highlighting
 
-For example if there is an image subfolder under your extension project workspace:
+The TextMate grammar covers:
 
-\!\[feature X\]\(images/feature-x.png\)
+- `//` line comments, `/* */` block comments and `/** */` documentation comments.
+- Double-quoted strings and single-quoted character literals, with valid escapes (`\n`, `\r`, `\t`, `\e`, `\0`, `\\`, `\"`, `\'`, `\xNN`) and invalid escapes marked as such.
+- Decimal, hexadecimal and binary numbers, digit separators (`1_000_000`) and numeric suffixes.
+- Modules, imports (including quoted paths and aliases), functions, structs, enums, classes, interfaces, type aliases and `impl` blocks.
+- Control flow, exception handling (`attempt`, `fetch_error`, `error_type`, `fallback`, `resolve`), async and task keywords.
+- Visibility and storage modifiers, calling conventions, ownership and pointer modifiers.
+- Primitive, quantized, memory and concurrency types, `Result`, `Option`, and their variants.
+- Built-in functions, qualified standard-library calls and `@repr(C)`.
+- Operators and punctuation, including `=>`, `->`, `?`, `...`, `<<=`, `&&` and `OR`.
 
-> Tip: Many popular extensions utilize animations. This is an excellent way to show off your extension! We recommend short, focused animations that are easy to follow.
+Comments and strings take precedence over keyword matching.
+
+### Editor behaviour
+
+- `//` and `/* */` comments for toggle-comment and block-comment commands.
+- Bracket matching and auto-closing for `{}`, `[]`, `()` and quotes.
+- Quote auto-closing is disabled inside strings and comments.
+- Indentation increases after an unclosed `{` and decreases on `}`.
+- New lines inside `/* */` and `/** */` comments continue with ` * `.
+- Folding for brace-delimited blocks, plus `// #region` and `// #endregion` markers.
+- A Nirqoba-aware word pattern for word movement and selection.
+
+### Snippets
+
+Type a prefix and press Tab. Available snippets:
+
+`fn`, `main`, `module`, `import`, `importas`, `struct`, `enum`, `class`, `interface`, `impl`, `if`, `while`, `for`, `switch`, `match`, `async`, `task`, `attempt`, `attemptblock`, `let`, `var`, `const`, `ptr`, `defer`, `extern`, `doc`.
+
+All snippet bodies use syntax from the Nirqoba language reference. `trait` is not offered because the language reserves it; use `interface` with `impl`.
+
+### Local editor intelligence
+
+These features run locally and do not need a server, compiler, network connection or background process:
+
+- **Outline / document symbols:** modules, functions, structs, classes, enums, interfaces, type aliases, impls, fields, enum variants and methods appear in the Outline view and breadcrumbs. Nested declarations keep their syntactic parent, and ranges include multiline declarations.
+- **Context-aware completion:** keywords, Nirqoba types, built-in functions and standard modules, filtered by the syntax at the cursor. Examples: modules after `import`, types after `let`/`var`/`as`/`->` and inside generic argument lists, and module APIs after `memory.`, `list.`, `task.` and other known receivers. `self.` lists fields and methods of the enclosing class, struct, interface or impl block.
+- **Hover help:** bundled documentation with the name, category, description, signature, a short Nirqoba example and usage notes where the language reference provides them. Qualified names such as `memory.allocate` resolve to the matching member entry.
+
+The local parser tokenizes comments, strings and character literals so braces and declaration-like words inside them cannot change the outline. It matches braces and brackets, then reads declarations from tokens rather than line patterns. This is a lightweight syntactic parser: it does **not** type-check, resolve imports or evaluate expressions.
+
+Completion is syntax-aware, not type-aware. `self.` uses declarations found in the current document; other member menus come from a fixed list of verified standard-library APIs. No standard-library function is invented.
+
+## Installation
+
+### From a VSIX file
+
+```sh
+code --install-extension nirqoba-syntax-highlighter-0.3.0.vsix
+```
+
+Reload VS Code after the install. Open any `.nrqba` file. The status bar shows **Nirqoba** and highlighting starts at once.
+
+### From source
+
+```sh
+npm install
+npm test
+npm run package
+```
+
+`npm run package` writes the VSIX to the project root. It runs the test suite first.
 
 ## Requirements
 
-If you have any requirements or dependencies, add a section describing those and how to install and configure them.
+VS Code 1.85 or later. There are no runtime dependencies and no compiler requirement.
 
-## Extension Settings
+## Current limitations
 
-Include if your extension adds any VS Code settings through the `contributes.configuration` extension point.
+- **Syntactic outline only.** The parser recognises documented declaration syntax. It can miss deliberately unusual formatting and does not resolve names, types, overloads or imports.
+- **Syntax-aware completion only.** Context detection is line-local and heuristic. It does not resolve modules, types or scopes; member menus are limited to verified standard-library APIs and declarations in the current document.
+- **No diagnostics.** The extension does not parse types and does not show compiler errors. Use the Nirqoba compiler for that.
+- **No formatter.** The extension does not change whitespace or code layout.
+- **No language server, by design.** There is no LSP client, server process or remote service, now or as a hidden fallback.
+- **`trait` is reserved.** It is highlighted but not offered in snippets.
+- **Block comments do not nest.** The language ends a block comment at the first `*/`.
+- **Lexical highlighting.** Generated or macro-like code that breaks the documented syntax can be coloured incorrectly.
 
-For example:
+## Architecture
 
-This extension contributes the following settings:
+| Part | Source |
+| --- | --- |
+| Language registration, grammar and snippets | `package.json` contributions |
+| Editor configuration | `language-configuration.json` |
+| Syntax rules | `syntaxes/nirqoba.tmLanguage.json` |
+| Tokenizer and structural parser | `src/parser.js` |
+| Bundled completion and hover data | `src/languageData.js` |
+| Context detection and service facade | `src/languageService.js` |
+| VS Code provider registration | `src/extension.js` |
 
-* `myExtension.enable`: Enable/disable this extension.
-* `myExtension.thing`: Set to `blah` to do something.
+The adapter registers three providers for the `nirqoba` language: document symbols, completion and hover. No other activation work occurs. See `ARCHITECTURE.md` for parser and intelligence details.
 
-## Known Issues
+## Publishing
 
-Calling out known issues can help limit users opening duplicate issues against your extension.
+Before a Marketplace release, set `publisher` in `package.json` to your real Marketplace publisher ID and add a `repository` URL. The current publisher value is a local placeholder, so packaging works without a marketplace account.
 
-## Release Notes
+## License
 
-Users appreciate release notes as you update your extension.
-
-### 1.0.0
-
-Initial release of ...
-
-### 1.0.1
-
-Fixed issue #.
-
-### 1.1.0
-
-Added features X, Y, and Z.
-
----
-
-## Working with Markdown
-
-You can author your README using Visual Studio Code. Here are some useful editor keyboard shortcuts:
-
-* Split the editor (`Cmd+\` on macOS or `Ctrl+\` on Windows and Linux).
-* Toggle preview (`Shift+Cmd+V` on macOS or `Shift+Ctrl+V` on Windows and Linux).
-* Press `Ctrl+Space` (Windows, Linux, macOS) to see a list of Markdown snippets.
-
-## For more information
-
-* [Visual Studio Code's Markdown Support](http://code.visualstudio.com/docs/languages/markdown)
-* [Markdown Syntax Reference](https://help.github.com/articles/markdown-basics/)
-
-**Enjoy!**
+MIT. The full text is in the `LICENSE` file in this package.
