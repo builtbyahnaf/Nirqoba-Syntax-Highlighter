@@ -289,6 +289,8 @@ function makeSymbol(name, kind, startToken, endToken, selectionStart, selectionE
     detail: kind,
     startOffset: startToken.start,
     endOffset: endToken.end,
+    selectionOffset: selectionStart.start,
+    selectionEndOffset: selectionEnd.end,
     start: { line: startToken.line, character: startToken.column },
     end: { line: endToken.endLine, character: endToken.endColumn },
     selection: {
@@ -636,8 +638,7 @@ function cleanup(symbols) {
   }
 }
 
-function parseSymbols(text) {
-  const allTokens = tokenize(text);
+function parseTokens(allTokens) {
   const tokens = allTokens.filter((token) => token.type !== 'comment');
   const matches = matchBrackets(tokens);
 
@@ -669,7 +670,15 @@ function parseSymbols(text) {
 
   sortSymbols(roots);
   cleanup(roots);
-  return roots;
+  return { tokens: allTokens, codeTokens: tokens, symbols: roots };
+}
+
+function parseDocument(text) {
+  return parseTokens(tokenize(text));
+}
+
+function parseSymbols(text) {
+  return parseDocument(text).symbols;
 }
 
 function maskSource(text) {
@@ -689,6 +698,7 @@ function maskSource(text) {
 
 module.exports = {
   tokenize,
+  parseDocument,
   parseSymbols,
   collectSymbols: parseSymbols,
   maskSource
