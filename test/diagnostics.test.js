@@ -459,6 +459,15 @@ test('unclosed impl generics are named as impl declarations', () => {
   assert.equal(diagnostic.message, 'Unclosed generic parameter list in impl declaration.');
 });
 
+test('nested generic type aliases do not produce structural diagnostics', () => {
+  const text = source([
+    'module app;',
+    'type Entries = list.List<Result<int, string>>;',
+    'type Callback = ptr fn(int, string) -> void;'
+  ]);
+  assert.deepEqual(analyze(text), []);
+});
+
 test('delimiter helper is usable independently from the full analysis', () => {
   const index = buildSymbolIndex(source(['module app;', 'let int x = [1;']));
   const diagnostics = diagnoseDelimiters(index);
