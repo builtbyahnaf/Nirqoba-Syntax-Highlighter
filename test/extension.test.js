@@ -69,6 +69,23 @@ class Hover {
   }
 }
 
+class Location {
+  constructor(uri, range) {
+    this.uri = uri;
+    this.range = range;
+  }
+}
+
+class WorkspaceEdit {
+  constructor() {
+    this.edits = [];
+  }
+
+  replace(uri, range, newText) {
+    this.edits.push({ uri, range, newText });
+  }
+}
+
 const SymbolKind = {
   Module: 1,
   Object: 2,
@@ -98,6 +115,8 @@ const fakeVscode = {
   CompletionItem,
   MarkdownString,
   Hover,
+  Location,
+  WorkspaceEdit,
   SymbolKind,
   CompletionItemKind,
   languages: {
@@ -111,6 +130,18 @@ const fakeVscode = {
     },
     registerHoverProvider(selector, provider) {
       registrations.push({ type: 'hover', selector, provider });
+      return { dispose() {} };
+    },
+    registerDefinitionProvider(selector, provider) {
+      registrations.push({ type: 'definition', selector, provider });
+      return { dispose() {} };
+    },
+    registerReferenceProvider(selector, provider) {
+      registrations.push({ type: 'references', selector, provider });
+      return { dispose() {} };
+    },
+    registerRenameProvider(selector, provider) {
+      registrations.push({ type: 'rename', selector, provider });
       return { dispose() {} };
     }
   }
@@ -161,10 +192,10 @@ test('activation registers local providers without network or child processes', 
   const context = { subscriptions: [] };
   extension.activate(context);
 
-  assert.equal(context.subscriptions.length, 3);
+  assert.equal(context.subscriptions.length, 6);
   assert.deepEqual(
     registrations.map((entry) => entry.type),
-    ['symbols', 'completion', 'hover']
+    ['symbols', 'completion', 'hover', 'definition', 'references', 'rename']
   );
 
   for (const registration of registrations) {
@@ -283,6 +314,70 @@ test('hover provider renders signatures and examples for members', () => {
   assert.match(hover.contents.value, /memory\.allocate<Cell>/);
   assert.equal(hover.range.start.character, 7);
   assert.equal(hover.range.end.character, 15);
+});
+
+test('definition and references stay inside the current document', () => {
+  const provider = registrations.find((entry) => entry.type === 'definition').provider;
+  const referenceProvider = registrations.find((entry) => entry.type === 'references').provider;
+  const text = [
+    'module demo;',
+    'int function target() { return 1; }',
+    'int function main() { return target(); }'
+  ].join('\n');
+  const document = makeDocument(text);
+  const line = 2;
+  const character = document.lineAt(line).text.indexOf('target') + 1;
+
+  const definition = provider.provideDefinition(document, { line, character });
+  assert.ok(definition);
+  assert.equal(definition.range.start.line, 1);
+  assert.equal(definition.range.start.character, 13);
+
+  const references = referenceProvider.provideReferences(document, { line, character }, { includeDeclaration: false });
+  assert.equal(references.length, 1);
+  assert.equal(references[0].range.start.line, 2);
+
+  const withDeclaration = referenceProvider.provideReferences(
+    document,
+    { line, character },
+    { includeDeclaration: true }
+  );
+  assert.equal(withDeclaration.length, 2);
+  assert.equal(withDeclaration[0].range.start.line, 1);
+
+  assert.equal(provider.provideDefinition(makeDocument('unknown'), { line: 0, character: 2 }), undefined);
+});
+
+test('rename provider edits only the declaration and verified references', () => {
+  const provider = registrations.find((entry) => entry.type === 'rename').provider;
+  const text = [
+    'module demo;',
+    'int function target() { return 1; }',
+    'int function main() { return target(); }'
+  ].join('\n');
+  const document = makeDocument(text);
+  const line = 2;
+  const character = document.lineAt(line).text.indexOf('target') + 1;
+
+  const prepared = provider.prepareRename(document, { line, character });
+  assert.ok(prepared);
+  assert.equal(prepared.placeholder, 'target');
+
+  const edit = provider.provideRenameEdits(document, { line, character }, 'compute');
+  assert.equal(edit.edits.length, 2);
+  assert.ok(edit.edits.every((entry) => entry.newText === 'compute'));
+  assert.equal(edit.edits[0].range.start.line, 1);
+  assert.equal(edit.edits[1].range.start.line, 2);
+
+  assert.throws(
+    () => provider.provideRenameEdits(document, { line, character }, 'int'),
+    /reserved/i
+  );
+  assert.throws(
+    () => provider.provideRenameEdits(document, { line, character }, 'not-valid'),
+    /must start/i
+  );
+  assert.equal(provider.prepareRename(makeDocument('unknown'), { line: 0, character: 2 }), undefined);
 });
 
 test('hover provider uses bundled documentation only', () => {

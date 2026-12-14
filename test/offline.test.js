@@ -7,7 +7,13 @@ const path = require('node:path');
 
 const root = path.join(__dirname, '..');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-const RUNTIME_FILES = ['src/extension.js', 'src/languageService.js', 'src/parser.js', 'src/languageData.js'];
+const RUNTIME_FILES = [
+  'src/extension.js',
+  'src/languageService.js',
+  'src/parser.js',
+  'src/languageData.js',
+  'src/symbolIndex.js'
+];
 
 function read(relativePath) {
   return fs.readFileSync(path.join(root, relativePath), 'utf8');
@@ -64,7 +70,8 @@ test('all runtime resources exist and are not ignored', () => {
     'src/extension.js',
     'src/languageService.js',
     'src/parser.js',
-    'src/languageData.js'
+    'src/languageData.js',
+    'src/symbolIndex.js'
   ];
 
   for (const file of required) {
