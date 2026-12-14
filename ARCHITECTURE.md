@@ -1,6 +1,6 @@
 # Local Intelligence Architecture
 
-This document describes the offline language services in version 0.4.0. Everything runs inside the VS Code extension host. There is no language server, compiler call, network request, background worker or runtime dependency.
+This document describes the offline language services in version 0.5.0. Everything runs inside the VS Code extension host. There is no language server, compiler call, network request, background worker or runtime dependency.
 
 ## Pipeline
 
@@ -19,11 +19,27 @@ declaration scan -> hierarchy -> members
    v
 src/symbolIndex.js: identity, scopes, qualified names, verified references
    |
+   +--> src/diagnosticStructural.js: delimiter, literal, declaration-name and generic checks
+   |
+   +--> src/diagnosticSymbols.js: duplicates, impl headers, type aliases and self
+   |
+   +--> src/diagnostics.js: one-index orchestration, deduplication and sorting
+   |
    +--> src/languageService.js: symbols, completion contexts, hover lookup
    |
    v
-src/extension.js: document, completion, hover, definition, reference and rename providers
+src/extension.js: providers plus one diagnostic collection and document lifecycle listeners
 ```
+
+Diagnostic modules:
+
+| Module | Responsibility |
+| --- | --- |
+| `src/diagnosticCatalog.js` | Stable code, severity, category and description catalog. |
+| `src/diagnosticShared.js` | Shared sets, delimiter maps, token-range conversion and diagnostic construction. |
+| `src/diagnosticStructural.js` | Delimiter, literal, declaration-name and generic passes. |
+| `src/diagnosticSymbols.js` | Duplicate, impl, type-alias and self passes. |
+| `src/diagnostics.js` | Public `analyze`, one-index orchestration, deduplication, sorting and re-exports. |
 
 `src/languageData.js` owns the bundled keyword, type, built-in, module and member API tables plus hover metadata. It has no VS Code imports.
 
@@ -97,6 +113,39 @@ Unqualified calls and type names walk the nearest scope outward. Local parameter
 
 The index does not infer local variable types. `value.field` therefore has no definition or reference unless `value` is a resolved type name or `self`. Impl block names are compound ranges, not renameable identifiers; the interface and target type names inside an impl header resolve normally.
 
+## Diagnostics
+
+The diagnostic modules are pure local modules with no VS Code imports. `src/diagnostics.js` is the public entry point:
+
+```js
+analyze(text, { documentId })
+```
+
+One call builds one symbol index with `buildSymbolIndex(text, { documentId })` and reuses that index's tokens, code tokens, records and scopes. It does not re-tokenize or re-parse for individual passes. Results are deduplicated by code, range and message, then sorted by source position and code.
+
+A diagnostic contains `code`, `severity`, `category`, `message`, exact `range` and optional `relatedInformation` entries with exact ranges. Codes are stable:
+
+| Family | Codes | Purpose |
+| --- | --- | --- |
+| Structural | `NRQ1001`-`NRQ1006` | unclosed, unexpected and mismatched delimiters; unterminated literals; missing declaration names; unclosed generic lists |
+| Declaration and scope | `NRQ2001`-`NRQ2003` | same-scope duplicate declarations; malformed `impl` headers; type alias missing `=` |
+| Reference | `NRQ3001` | `self` outside a method |
+
+The pass order is deliberate:
+
+1. **Delimiter pass.** A stack matches `()`, `[]` and `{}` over code tokens only, so comments and literal contents are ignored. A mismatch recovers to the matching opener when one exists, discards the damaged fragment and suppresses a residual unclosed outer delimiter from that damage. At the end, only the deepest remaining opener is reported; other remaining openers become related information.
+2. **Literal pass.** String and character tokens are checked for a closing quote. An odd run of backslashes before the final quote leaves the literal unterminated.
+3. **Declaration-name pass.** A declaration keyword that is not followed by an identifier is reported. A declaration with a missing name suppresses its unclosed body symptom.
+4. **Generic pass.** A `<` immediately after a declaration name is scanned with balanced `>>`/`>>>` handling. If a body or terminator arrives before the matching `>`, the generic list is reported; an unfinished list at end of file is not. A malformed generic suppresses its downstream unclosed body.
+5. **Duplicate pass.** Navigable records are grouped by parent identity and name. The later declaration is reported, with the first declaration as related information. Nested scopes and separate parents are respected.
+6. **Impl pass.** With a body or terminator present, an `impl` header must have an interface identifier before `for` and a target identifier after it. Generic parameters before the interface are skipped.
+7. **Type-alias pass.** A type declaration that reaches `;` without `=` is reported. An unfinished alias at end of file is not.
+8. **Self pass.** `self` is accepted only when a callable scope is inside a class, struct, interface or `impl`. One report is produced per affected scope.
+
+There is no undefined-name pass. Imports, external names, unknown calls, arbitrary receivers and ambiguous local references are deliberately left alone because the local model cannot prove them wrong. Type checking, overload resolution, ownership and borrow checking are outside the extension.
+
+The VS Code adapter creates one `createDiagnosticCollection('nirqoba')`, analyses open, changed and saved Nirqoba documents, and deletes a document's diagnostics when it closes. Existing open documents are analysed once at activation. No timers, workers, caches or debounce delays are used.
+
 ## Navigation operations
 
 - `getDefinition(index, offset)` returns the declaration range of the record at a declaration or verified reference, or nothing when it is unresolved or ambiguous.
@@ -117,7 +166,7 @@ All parsing is iterative except hierarchy sorting and cleanup. Incomplete input 
 - Empty and trivia-only documents return an empty symbol list.
 - Deeply nested blocks do not cause recursive parsing.
 
-No diagnostics are produced. The parser tries only to keep the outline useful while the user types.
+The parser itself only keeps the outline useful while the user types; it does not report errors. The diagnostic engine applies the conservative checks above and does not treat every unfinished construct as malformed.
 
 ## Completion contexts
 
@@ -139,13 +188,26 @@ No diagnostics are produced. The parser tries only to keep the outline useful wh
 
 ## Testing and performance
 
-The suite covers tokenizer offsets, masking, hierarchy, exact ranges, multiline declarations, generics, nested declarations, comments and strings, malformed input, deep nesting, large files, completion contexts, `self.` and local-type completion, hover content, definition for every declaration family, references before and after declarations, shadowing, duplicates, qualified names, rename safety and offline boundaries.
+The suite covers tokenizer offsets, masking, hierarchy, exact ranges, multiline declarations, generics, nested declarations, comments and strings, malformed input, deep nesting, large files, completion contexts, `self.` and local-type completion, hover content, definition for every declaration family, references before and after declarations, shadowing, duplicates, qualified names, rename safety, diagnostic ranges, delimiter recovery, duplicate scopes, unresolved-reference quietness, diagnostic lifecycle and offline boundaries.
 
-The final suite has 97 passing tests. The v0.3.0 suite had 75; all 75 remain in the suite and none were weakened.
+The final suite has 135 passing tests. The v0.4.0 suite had 97; all 97 remain and none were weakened. The v0.3.0 suite had 75; all 75 also remain.
 
 Benchmark input for parsing is the existing 3,002-line, 55,774-byte, 401-top-level-symbol source. Five local runs produced parse averages of 5.33, 5.19, 4.11, 4.20 and 3.59 ms, with a median of 4.20 ms. Version 0.3.0 recorded 3.25 ms in its earlier run. No parser speedup is claimed: the added index work is separate from parsing.
 
 The navigation benchmark adds real call sites: 3,201 lines, 61,943 bytes, 801 records and 199 verified references. Five local runs gave medians of 4.50 ms for parsing, 10.46 ms for index construction, 0.002 ms for a definition lookup on a built index, 0.008 ms for a references lookup, 0.240 ms for rename validation and 10.10 ms for a full definition operation that builds one index. The first measured index implementation took 90.64 ms; reusing token offsets and scanning modifiers backwards reduced it to about 10 ms on the same input. There is no implicit cache: each extension operation builds one index.
+
+The diagnostic benchmark uses reproducible generated fixtures for small, medium, large, deeply nested, malformed and declaration-heavy input. Five local runs produced these medians of the per-run averages, in milliseconds:
+
+| Case | Lines | Bytes | Tokens | Records | Diagnostics | Tokenize | Parse | Index | Structural | Symbol | Full |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Small | 181 | 3,893 | 806 | 41 | 0 | 0.34 | 0.36 | 0.52 | 0.07 | 0.05 | 0.35 |
+| Medium | 3,601 | 79,633 | 16,196 | 801 | 0 | 2.81 | 4.27 | 12.29 | 0.30 | 0.20 | 12.01 |
+| Large | 18,001 | 400,433 | 80,996 | 4,001 | 0 | 9.68 | 19.27 | 272.36 | 4.13 | 2.52 | 319.29 |
+| Deep | 4 | 1,251 | 1,213 | 2 | 0 | 1.77 | 0.79 | 0.51 | 0.05 | 0.01 | 0.59 |
+| Malformed | 201 | 4,863 | 843 | 121 | 81 | 0.18 | 0.45 | 2.20 | 0.11 | 0.07 | 1.94 |
+| Declarations | 1,002 | 43,044 | 10,803 | 1,601 | 0 | 1.47 | 3.87 | 29.05 | 0.59 | 0.59 | 28.23 |
+
+Parse includes tokenization; index includes parsing. Structural and symbol diagnostics run against one prebuilt index. Full analysis builds one index and runs both diagnostic families, so the full column is not a simple addition of the adjacent columns. The medium diagnostic workload is larger than the v0.4 navigation workload, so the 12.01 ms full diagnostic median is not a speed comparison. No diagnostic speedup is claimed without an equivalent workload.
 
 ## Known limits
 
@@ -156,5 +218,7 @@ The navigation benchmark adds real call sites: 3,201 lines, 61,943 bytes, 801 re
 - Duplicate declarations in one scope are ambiguous and produce no navigation or rename result.
 - `self.` members and local type suggestions come from the current document only.
 - Standard-library member lists contain only APIs verified from the bundled language reference.
-- Unusual whitespace or non-documented syntax may produce an incomplete outline or an unresolved reference.
-- Type checking, diagnostics and formatting remain outside this extension by design.
+- Unusual whitespace or non-documented syntax may produce an incomplete outline, an unresolved reference or no diagnostic.
+- Diagnostics are structural and local only: no type checking, ownership checking, overload resolution, import resolution, receiver-member validation or compiler-equivalent analysis.
+- Unknown identifiers, imported symbols and arbitrary receiver members are intentionally not reported as unresolved.
+- Formatting remains outside this extension by design.
