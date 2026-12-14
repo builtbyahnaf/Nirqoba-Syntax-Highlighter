@@ -453,6 +453,12 @@ test('CRLF line endings keep diagnostic ranges exact', () => {
   assertRange(diagnostic, 1, 14, 1, 15);
 });
 
+test('unclosed impl generics are named as impl declarations', () => {
+  const diagnostic = only(source(['module app;', 'impl<T Drop for Point { }']), 'NRQ1006');
+  assertRange(diagnostic, 1, 4, 1, 5);
+  assert.equal(diagnostic.message, 'Unclosed generic parameter list in impl declaration.');
+});
+
 test('delimiter helper is usable independently from the full analysis', () => {
   const index = buildSymbolIndex(source(['module app;', 'let int x = [1;']));
   const diagnostics = diagnoseDelimiters(index);
