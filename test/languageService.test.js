@@ -151,6 +151,33 @@ test('completion context distinguishes declarations, imports, types and members'
   assert.ok(labelsFor('task.').includes('release'));
 });
 
+test('completion adds local types and imported modules without duplicates', () => {
+  const text = [
+    'module app;',
+    'import "lib/std/math" as math_lib;',
+    'import list;',
+    'struct Point { public int x; }',
+    'interface Sized { }',
+    'int function main() { let  }'
+  ].join('\n');
+
+  const typeLine = 'let ';
+  const typeContext = getCompletionContext(text, typeLine, typeLine.length, text.lastIndexOf(typeLine));
+  const types = completionEntriesForContext(typeContext, text).map((entry) => entry.label);
+  assert.ok(types.includes('Point'));
+  assert.ok(types.includes('Sized'));
+  assert.ok(types.includes('int'));
+  assert.equal(new Set(types).size, types.length);
+
+  const importLine = 'import ';
+  const importContext = getCompletionContext(text, importLine, importLine.length, text.indexOf(importLine));
+  const imports = completionEntriesForContext(importContext, text).map((entry) => entry.label);
+  assert.ok(imports.includes('memory'));
+  assert.ok(imports.includes('math_lib'));
+  assert.ok(imports.includes('list'));
+  assert.equal(new Set(imports).size, imports.length);
+});
+
 test('self completion uses only enclosing type members', () => {
   const text = [
     'class Counter {',
