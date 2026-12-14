@@ -373,6 +373,18 @@ test('top-level bindings also shadow functions and types', () => {
   assert.equal(references(text, 'target', 0, false, index).ranges.length, 0);
 });
 
+test('import aliases are not treated as type references', () => {
+  const text = [
+    'module imports;',
+    'struct Point { }',
+    'import list as Point;',
+    'int function main() { return 0; }'
+  ].join('\n');
+  const index = indexOf(text);
+
+  assert.equal(references(text, 'Point', 0, true, index).ranges.length, 1);
+});
+
 test('type aliases with nested generic arguments resolve all local type names', () => {
   const text = [
     'module aliases;',
