@@ -1,6 +1,6 @@
 # Nirqoba for VS Code
 
-Offline language support for **Nirqoba**, a general-purpose programming language. The extension gives `.nrqba` files syntax highlighting, comment and bracket behaviour, smart indentation, folding, snippets, an outline, context-aware completion and bundled hover help.
+Offline language support for **Nirqoba**, a general-purpose programming language. The extension gives `.nrqba` files syntax highlighting, comment and bracket behaviour, smart indentation, folding, snippets, an outline, document navigation, safe local rename, context-aware completion and bundled hover help.
 
 ## Fully offline
 
@@ -67,19 +67,24 @@ All snippet bodies use syntax from the Nirqoba language reference. `trait` is no
 These features run locally and do not need a server, compiler, network connection or background process:
 
 - **Outline / document symbols:** modules, functions, structs, classes, enums, interfaces, type aliases, impls, fields, enum variants and methods appear in the Outline view and breadcrumbs. Nested declarations keep their syntactic parent, and ranges include multiline declarations.
-- **Context-aware completion:** keywords, Nirqoba types, built-in functions and standard modules, filtered by the syntax at the cursor. Examples: modules after `import`, types after `let`/`var`/`as`/`->` and inside generic argument lists, and module APIs after `memory.`, `list.`, `task.` and other known receivers. `self.` lists fields and methods of the enclosing class, struct, interface or impl block.
+- **Go to Definition:** jump to locally identifiable functions, methods, structs, classes, interfaces, enums, type aliases, modules, fields and enum variants. References before or after the declaration resolve from structural context, not from spelling alone.
+- **Find References:** list the verified references to a local symbol in the current document. The declaration is included when VS Code asks for it. Comments, strings and unrelated identifiers are ignored.
+- **Rename Symbol:** rename a locally identifiable declaration and its verified references in the current document. The new name must be a valid Nirqoba identifier and must not be a reserved name. Rename refuses ambiguous declarations, unresolved occurrences, conflicts and names that a local binding would shadow.
+- **Context-aware completion:** keywords, Nirqoba types, built-in functions and standard modules, filtered by the syntax at the cursor. Type positions also offer local types, and `import` offers modules already imported by the document. Examples: modules after `import`, types after `let`/`var`/`as`/`->` and inside generic argument lists, and module APIs after `memory.`, `list.`, `task.` and other known receivers. `self.` lists fields and methods of the enclosing class, struct, interface or impl block.
 - **Hover help:** bundled documentation with the name, category, description, signature, a short Nirqoba example and usage notes where the language reference provides them. Qualified names such as `memory.allocate` resolve to the matching member entry.
 
-The local parser tokenizes comments, strings and character literals so braces and declaration-like words inside them cannot change the outline. It matches braces and brackets, then reads declarations from tokens rather than line patterns. This is a lightweight syntactic parser: it does **not** type-check, resolve imports or evaluate expressions.
+The local parser tokenizes comments, strings and character literals so braces and declaration-like words inside them cannot change the outline. It matches braces and brackets, then reads declarations from tokens rather than line patterns. A local symbol index adds declaration identity, parent scope, qualified names and verified reference ranges. This is a lightweight syntactic parser: it does **not** type-check, resolve imports or evaluate expressions.
 
-Completion is syntax-aware, not type-aware. `self.` uses declarations found in the current document; other member menus come from a fixed list of verified standard-library APIs. No standard-library function is invented.
+Navigation is document-scoped. It resolves fields through `self.` and struct-literal labels when the owning type is unambiguous. It does not infer the type of an arbitrary receiver, so `value.field` on a local variable returns no definition or reference. Methods resolve through `self.`, a local type name, or an unqualified call in the enclosing scope. Duplicate declarations with the same name in one scope are treated as ambiguous and produce no navigation result.
+
+Completion is syntax-aware, not type-aware. `self.` and local type suggestions use declarations found in the current document; other member menus come from a fixed list of verified standard-library APIs. No standard-library function is invented.
 
 ## Installation
 
 ### From a VSIX file
 
 ```sh
-code --install-extension nirqoba-syntax-highlighter-0.3.0.vsix
+code --install-extension nirqoba-syntax-highlighter-0.4.0.vsix
 ```
 
 Reload VS Code after the install. Open any `.nrqba` file. The status bar shows **Nirqoba** and highlighting starts at once.
@@ -100,7 +105,9 @@ VS Code 1.85 or later. There are no runtime dependencies and no compiler require
 
 ## Current limitations
 
-- **Syntactic outline only.** The parser recognises documented declaration syntax. It can miss deliberately unusual formatting and does not resolve names, types, overloads or imports.
+- **Document-scoped navigation only.** Definition, references and rename work inside one open document. There is no workspace index, cross-file resolution, import resolution or compiler symbol table.
+- **Syntactic resolution only.** The parser recognises documented declaration syntax and can miss deliberately unusual formatting. It does not type-check, infer the type of arbitrary receivers, support overloads or follow imported symbols. Unqualified calls use lexical scope; fields need `self.` or a resolved struct-literal type.
+- **Rename is deliberately conservative.** It refuses module names, impl blocks, ambiguous declarations, unresolved calls or members, conflicting names and names shadowed by a local binding. Unresolved occurrences remain untouched because changing them could corrupt the source.
 - **Syntax-aware completion only.** Context detection is line-local and heuristic. It does not resolve modules, types or scopes; member menus are limited to verified standard-library APIs and declarations in the current document.
 - **No diagnostics.** The extension does not parse types and does not show compiler errors. Use the Nirqoba compiler for that.
 - **No formatter.** The extension does not change whitespace or code layout.
@@ -119,9 +126,10 @@ VS Code 1.85 or later. There are no runtime dependencies and no compiler require
 | Tokenizer and structural parser | `src/parser.js` |
 | Bundled completion and hover data | `src/languageData.js` |
 | Context detection and service facade | `src/languageService.js` |
+| Document symbol index and navigation | `src/symbolIndex.js` |
 | VS Code provider registration | `src/extension.js` |
 
-The adapter registers three providers for the `nirqoba` language: document symbols, completion and hover. No other activation work occurs. See `ARCHITECTURE.md` for parser and intelligence details.
+The adapter registers six providers for the `nirqoba` language: document symbols, completion, hover, definition, references and rename. No other activation work occurs. See `ARCHITECTURE.md` for parser, symbol identity and navigation details.
 
 ## Publishing
 
