@@ -448,6 +448,11 @@ test('the diagnostic engine reuses one symbol index per analysis pass', () => {
   assert.ok(buildSymbolIndex(text).records.length > 0);
 });
 
+test('CRLF line endings keep diagnostic ranges exact', () => {
+  const diagnostic = only('module app;\r\nstruct Broken {\r\n', 'NRQ1001');
+  assertRange(diagnostic, 1, 14, 1, 15);
+});
+
 test('delimiter helper is usable independently from the full analysis', () => {
   const index = buildSymbolIndex(source(['module app;', 'let int x = [1;']));
   const diagnostics = diagnoseDelimiters(index);
