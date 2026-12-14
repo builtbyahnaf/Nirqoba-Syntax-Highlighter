@@ -1,8 +1,8 @@
 {
   "name": "nirqoba-syntax-highlighter",
   "displayName": "Nirqoba",
-  "description": "Offline Nirqoba language support for VS Code: syntax highlighting, editor configuration, snippets, outline, completion and hover help.",
-  "version": "0.3.0",
+  "description": "Offline Nirqoba language support for VS Code: syntax highlighting, outline, definition, references, safe rename, completion and hover help.",
+  "version": "0.4.0",
   "publisher": "nirqoba",
   "license": "MIT",
   "main": "./src/extension.js",
@@ -28,8 +28,14 @@
     "languages": [
       {
         "id": "nirqoba",
-        "aliases": ["Nirqoba", "nirqoba", "nrqba"],
-        "extensions": [".nrqba"],
+        "aliases": [
+          "Nirqoba",
+          "nirqoba",
+          "nrqba"
+        ],
+        "extensions": [
+          ".nrqba"
+        ],
         "configuration": "./language-configuration.json"
       }
     ],
