@@ -9,6 +9,13 @@ const {
   findWordAt,
   offsetAtPosition
 } = require('./languageService');
+const {
+  buildSymbolIndex,
+  getDefinition,
+  getReferences,
+  getRenameRanges,
+  prepareRename
+} = require('./symbolIndex');
 
 const SYMBOL_KINDS = {
   module: vscode.SymbolKind.Module,
@@ -23,6 +30,36 @@ const SYMBOL_KINDS = {
   field: vscode.SymbolKind.Field,
   variant: vscode.SymbolKind.EnumMember
 };
+
+function toRange(range) {
+  return new vscode.Range(
+    range.start.line,
+    range.start.character,
+    range.end.line,
+    range.end.character
+  );
+}
+
+function documentId(document) {
+  if (document.uri && typeof document.uri.toString === 'function') {
+    return document.uri.toString();
+  }
+  if (document.uri && document.uri.fsPath) {
+    return document.uri.fsPath;
+  }
+  return '<document>';
+}
+
+function positionOffset(document, position) {
+  if (typeof document.offsetAt === 'function') {
+    return document.offsetAt(position);
+  }
+  return offsetAtPosition(document.getText(), position.line, position.character);
+}
+
+function indexFor(document) {
+  return buildSymbolIndex(document.getText(), { documentId: documentId(document) });
+}
 
 function toDocumentSymbol(symbol) {
   const range = new vscode.Range(
@@ -102,6 +139,53 @@ class NirqobaCompletionProvider {
   }
 }
 
+class NirqobaDefinitionProvider {
+  provideDefinition(document, position) {
+    const result = getDefinition(indexFor(document), positionOffset(document, position));
+    if (!result) {
+      return undefined;
+    }
+    return new vscode.Location(document.uri, toRange(result.range));
+  }
+}
+
+class NirqobaReferenceProvider {
+  provideReferences(document, position, context) {
+    const result = getReferences(
+      indexFor(document),
+      positionOffset(document, position),
+      Boolean(context && context.includeDeclaration)
+    );
+    return result.ranges.map((range) => new vscode.Location(document.uri, toRange(range)));
+  }
+}
+
+class NirqobaRenameProvider {
+  prepareRename(document, position) {
+    const result = prepareRename(indexFor(document), positionOffset(document, position));
+    if (!result) {
+      return undefined;
+    }
+    return {
+      range: toRange(result.range),
+      placeholder: result.record.name
+    };
+  }
+
+  provideRenameEdits(document, position, newName) {
+    const result = getRenameRanges(
+      indexFor(document),
+      positionOffset(document, position),
+      newName
+    );
+    const edit = new vscode.WorkspaceEdit();
+    for (const range of result.ranges) {
+      edit.replace(document.uri, toRange(range), newName);
+    }
+    return edit;
+  }
+}
+
 function renderDocumentation(doc) {
   const markdown = new vscode.MarkdownString();
   markdown.appendMarkdown(`**${doc.label}** — ${doc.detail}\n\n${doc.summary}`);
@@ -159,6 +243,18 @@ function activate(context) {
     vscode.languages.registerHoverProvider(
       selector,
       new NirqobaHoverProvider()
+    ),
+    vscode.languages.registerDefinitionProvider(
+      selector,
+      new NirqobaDefinitionProvider()
+    ),
+    vscode.languages.registerReferenceProvider(
+      selector,
+      new NirqobaReferenceProvider()
+    ),
+    vscode.languages.registerRenameProvider(
+      selector,
+      new NirqobaRenameProvider()
     )
   );
 }
