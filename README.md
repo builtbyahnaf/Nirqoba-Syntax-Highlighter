@@ -1,6 +1,6 @@
 # Nirqoba for VS Code
 
-Offline language support for **Nirqoba**, a general-purpose programming language. The extension gives `.nrqba` files syntax highlighting, comment and bracket behaviour, smart indentation, folding, snippets, an outline, document navigation, safe local rename, context-aware completion and bundled hover help.
+Offline language support for **Nirqoba**, a general-purpose programming language. The extension gives `.nrqba` files syntax highlighting, comment and bracket behaviour, smart indentation, folding, snippets, an outline, document navigation, safe local rename, context-aware completion, bundled hover help and trustworthy local structural diagnostics.
 
 ## Fully offline
 
@@ -72,19 +72,52 @@ These features run locally and do not need a server, compiler, network connectio
 - **Rename Symbol:** rename a locally identifiable declaration and its verified references in the current document. The new name must be a valid Nirqoba identifier and must not be a reserved name. Rename refuses ambiguous declarations, unresolved occurrences, conflicts and names that a local binding would shadow.
 - **Context-aware completion:** keywords, Nirqoba types, built-in functions and standard modules, filtered by the syntax at the cursor. Type positions also offer local types, and `import` offers modules already imported by the document. Examples: modules after `import`, types after `let`/`var`/`as`/`->` and inside generic argument lists, and module APIs after `memory.`, `list.`, `task.` and other known receivers. `self.` lists fields and methods of the enclosing class, struct, interface or impl block.
 - **Hover help:** bundled documentation with the name, category, description, signature, a short Nirqoba example and usage notes where the language reference provides them. Qualified names such as `memory.allocate` resolve to the matching member entry.
+- **Local diagnostics:** reliable structural, declaration and scope problems appear in the Problems panel and as squiggles while you edit. Diagnostics refresh on open, change and save, and clear when the document closes. They use only the local parser and symbol index; no compiler is run.
 
-The local parser tokenizes comments, strings and character literals so braces and declaration-like words inside them cannot change the outline. It matches braces and brackets, then reads declarations from tokens rather than line patterns. A local symbol index adds declaration identity, parent scope, qualified names and verified reference ranges. This is a lightweight syntactic parser: it does **not** type-check, resolve imports or evaluate expressions.
+The local parser tokenizes comments, strings and character literals so braces and declaration-like words inside them cannot change the outline. It matches braces and brackets, then reads declarations from tokens rather than line patterns. A local symbol index adds declaration identity, parent scope, qualified names and verified reference ranges. A separate diagnostic engine reuses one parse and index per pass. This is a lightweight syntactic parser: it does **not** type-check, resolve imports or evaluate expressions.
 
 Navigation is document-scoped. It resolves fields through `self.` and struct-literal labels when the owning type is unambiguous. It does not infer the type of an arbitrary receiver, so `value.field` on a local variable returns no definition or reference. Methods resolve through `self.`, a local type name, or an unqualified call in the enclosing scope. Duplicate declarations with the same name in one scope are treated as ambiguous and produce no navigation result.
 
 Completion is syntax-aware, not type-aware. `self.` and local type suggestions use declarations found in the current document; other member menus come from a fixed list of verified standard-library APIs. No standard-library function is invented.
+
+## Diagnostics
+
+Diagnostics are intentionally conservative. A problem is reported only when the local tokenizer, structural parser or symbol index can establish it without guessing about types, imports or compiler semantics.
+
+| Code | Severity | Detection rule |
+| --- | --- | --- |
+| `NRQ1001` | Error | A `(`, `[` or `{` is still open at the end of the document. Only the deepest remaining opener is reported, with related information for outer openers. |
+| `NRQ1002` | Error | A closing delimiter has no matching opener. |
+| `NRQ1003` | Error | A closer does not match the innermost opener. Recovery discards the mismatched fragment and suppresses a residual unclosed outer delimiter from the same damage. |
+| `NRQ1004` | Error | A string or character literal has no closing quote on its line. Escaped quotes and backslashes are respected. |
+| `NRQ1005` | Error | `module`, `function`, `struct`, `class`, `enum`, `interface` or `type` is followed by something other than an identifier. |
+| `NRQ1006` | Error | A declaration generic list starts with `<` and reaches a body or terminator without a matching `>`. Statically incomplete input at end of file is not reported. |
+| `NRQ2001` | Error | Two or more navigable declarations have the same name in the same parent scope. The later declaration is marked and the first is shown as related information. |
+| `NRQ2002` | Error | An `impl` header with a body is missing its interface, `for` keyword or target type. |
+| `NRQ2003` | Error | A finished `type` alias ends with `;` but has no `=`. |
+| `NRQ3001` | Error | `self` appears outside a method of a class, struct, interface or `impl` block. One report is produced for each affected scope. |
+
+Diagnostics ignore comments and literal contents. Nested `()`, `[]` and `{}` are matched with a stack. Malformed declarations suppress their downstream unclosed-body symptom, and duplicate diagnostics for the same issue are removed. A parse or index is never repeated merely to run another pass.
+
+### What is deliberately not reported
+
+- **Unknown identifiers and calls.** The extension has no import resolution or compiler symbol table, so it cannot distinguish a valid external name from a typo. It does not label every unknown identifier as undefined.
+- **Receiver members.** `value.field` needs type inference; unknown receivers are not errors here.
+- **Type, ownership, borrow, numeric and overload errors.** These need compiler semantics and are outside the local model.
+- **Interface conformance, missing implementations and missing bodies.** The extension checks syntax it can see, not whether a program is complete or type-correct.
+- **Ambiguous local references.** A duplicate declaration is reported as a declaration problem, but references to the ambiguous name are not additionally reported.
+- **Incomplete editing states.** An unfinished type alias, generic list or declaration without a body is not invented as an error when the parser cannot establish malformation.
+
+Diagnostics update synchronously from the current document. There are no timers, background workers or arbitrary debounce delays.
+
+The diagnostic benchmark uses generated small, medium, large, deeply nested, malformed and declaration-heavy files. Five local runs gave these full-pass medians: 0.35 ms (181 lines), 12.01 ms (3,601 lines), 319.29 ms (18,001 lines), 0.59 ms (deep nesting), 1.94 ms (malformed) and 28.23 ms (declaration-heavy). These measurements include an index build and are not a speed comparison with a differently sized v0.4 workload. `ARCHITECTURE.md` has the full table.
 
 ## Installation
 
 ### From a VSIX file
 
 ```sh
-code --install-extension nirqoba-syntax-highlighter-0.4.0.vsix
+code --install-extension nirqoba-syntax-highlighter-0.5.0.vsix
 ```
 
 Reload VS Code after the install. Open any `.nrqba` file. The status bar shows **Nirqoba** and highlighting starts at once.
@@ -109,7 +142,9 @@ VS Code 1.85 or later. There are no runtime dependencies and no compiler require
 - **Syntactic resolution only.** The parser recognises documented declaration syntax and can miss deliberately unusual formatting. It does not type-check, infer the type of arbitrary receivers, support overloads or follow imported symbols. Unqualified calls use lexical scope; fields need `self.` or a resolved struct-literal type.
 - **Rename is deliberately conservative.** It refuses module names, impl blocks, ambiguous declarations, unresolved calls or members, conflicting names and names shadowed by a local binding. Unresolved occurrences remain untouched because changing them could corrupt the source.
 - **Syntax-aware completion only.** Context detection is line-local and heuristic. It does not resolve modules, types or scopes; member menus are limited to verified standard-library APIs and declarations in the current document.
-- **No diagnostics.** The extension does not parse types and does not show compiler errors. Use the Nirqoba compiler for that.
+- **Structural diagnostics only.** The Problems panel reports only problems the local parser and symbol index can prove. It does not type-check, resolve imports, validate receiver members or reproduce compiler diagnostics. Use the Nirqoba compiler for complete validation.
+- **Some unresolved references are intentionally quiet.** Imported modules, external symbols and unknown identifiers are not marked undefined because cross-file resolution is unavailable. A limitation of the extension is not presented as a language error.
+- **Diagnostics are conservative near incomplete edits.** A finished malformed construct is reported; a declaration that is merely unfinished at the end of the file is usually left alone until it can be classified.
 - **No formatter.** The extension does not change whitespace or code layout.
 - **No language server, by design.** There is no LSP client, server process or remote service, now or as a hidden fallback.
 - **`trait` is reserved.** It is highlighted but not offered in snippets.
@@ -127,9 +162,13 @@ VS Code 1.85 or later. There are no runtime dependencies and no compiler require
 | Bundled completion and hover data | `src/languageData.js` |
 | Context detection and service facade | `src/languageService.js` |
 | Document symbol index and navigation | `src/symbolIndex.js` |
-| VS Code provider registration | `src/extension.js` |
+| Diagnostic catalog and shared helpers | `src/diagnosticCatalog.js`, `src/diagnosticShared.js` |
+| Structural diagnostic passes | `src/diagnosticStructural.js` |
+| Declaration and self diagnostic passes | `src/diagnosticSymbols.js` |
+| Diagnostic orchestration | `src/diagnostics.js` |
+| VS Code provider registration and diagnostic lifecycle | `src/extension.js` |
 
-The adapter registers six providers for the `nirqoba` language: document symbols, completion, hover, definition, references and rename. No other activation work occurs. See `ARCHITECTURE.md` for parser, symbol identity and navigation details.
+The adapter creates one diagnostic collection and registers six providers for the `nirqoba` language: document symbols, completion, hover, definition, references and rename. It also registers four document lifecycle listeners: open, change, save and close. Diagnostics are set for Nirqoba documents and deleted when a document closes. See `ARCHITECTURE.md` for parser, symbol identity, diagnostics and navigation details.
 
 ## Publishing
 
