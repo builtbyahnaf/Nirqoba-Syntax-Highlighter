@@ -271,11 +271,12 @@ function diagnoseGenerics(index) {
     }
 
     if (!closed && terminated) {
+      const target = record.kind === 'impl' ? 'impl declaration' : `'${record.name}'`;
       diagnostics.push(
         makeDiagnostic(
           'NRQ1006',
           rangeOfToken(openToken),
-          `Unclosed generic parameter list in '${record.name}'.`
+          `Unclosed generic parameter list in ${target}.`
         )
       );
     }
