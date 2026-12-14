@@ -111,6 +111,7 @@ test('symbol identity stores document, scope, parent, qualified name and exact r
   assert.equal(outer.documentId, 'file:///identity.nrqba');
   assert.equal(outer.qualifiedName, 'demo.Outer');
   assert.equal(value.parent, outer);
+  assert.equal(value.scope, outer);
   assert.equal(value.visibility, 'public');
   assert.equal(value.kind, 'field');
   assert.equal(text.slice(value.selection.startOffset, value.selection.endOffset), 'value');

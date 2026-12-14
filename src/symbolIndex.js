@@ -65,6 +65,7 @@ function buildSymbolIndex(text, options = {}) {
       documentId,
       symbol,
       parent,
+      scope: parent,
       children: [],
       qualifiedName: symbol.name,
       visibility: visibilityOf(symbol, parsed.codeTokens, tokenIndexByStart),
