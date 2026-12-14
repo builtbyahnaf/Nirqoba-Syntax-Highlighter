@@ -38,7 +38,7 @@ All notable changes to the Nirqoba VS Code extension are recorded here.
 - No runtime dependencies, network access, language server, compiler call or external process.
 - Isolated VS Code 1.146.0 with the candidate package: the broken fixture showed 5 diagnostics (`NRQ2003`, `NRQ2001`, `NRQ1004`, `NRQ3001`, `NRQ1001`), valid and incomplete fixtures showed 0, an external unclosed-struct edit changed the count to 1, restoring it returned to 0, and closing the document cleared its diagnostics.
 - Real VS Code provider commands: definition resolved the `area` call to the declaration on line 56, references returned 2, document symbols returned 15, `memory.` returned 11 completions including `allocate`, hover returned the bundled signature, and rename returned 2 edits.
-- Final 0.5.0 VSIX (`nirqoba-syntax-highlighter-0.5.0.vsix`, 20 files, 53,303 bytes) installed in a fresh isolated VS Code 1.146.0 profile and repeated the same diagnostic and provider checks: broken fixture 5 diagnostics, valid fixture 0, definition line 56, 2 references, 15 symbols, 11 `memory.` completions, hover signature, 2 rename edits, and close clearing 5 diagnostics to 0.
+- Final 0.5.0 VSIX (`nirqoba-syntax-highlighter-0.5.0.vsix`, 20 files) installed in a fresh isolated VS Code 1.146.0 profile and repeated the same diagnostic and provider checks: broken fixture 5 diagnostics, valid fixture 0, definition line 56, 2 references, 15 symbols, 11 `memory.` completions, hover signature, 2 rename edits, and close clearing 5 diagnostics to 0.
 - Final package validation is complete for version 0.5.0.
 
 ## [0.4.0] - 2026-12-14
