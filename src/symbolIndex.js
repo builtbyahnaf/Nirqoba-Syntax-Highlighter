@@ -28,10 +28,15 @@ function symbolRange(symbol) {
   };
 }
 
-function visibilityOf(symbol, tokens) {
-  for (const token of tokens) {
-    if (token.start < symbol.startOffset || token.end > symbol.selectionOffset) {
-      continue;
+function visibilityOf(symbol, tokens, tokenIndexByStart) {
+  const nameIndex = tokenIndexByStart.get(symbol.selectionOffset);
+  if (nameIndex === undefined) {
+    return undefined;
+  }
+  for (let index = nameIndex; index >= 0; index -= 1) {
+    const token = tokens[index];
+    if (token.start < symbol.startOffset) {
+      break;
     }
     if (MODIFIERS.has(token.value)) {
       return token.value;
@@ -40,16 +45,17 @@ function visibilityOf(symbol, tokens) {
   return undefined;
 }
 
-function childrenOf(record) {
-  return record.children;
-}
-
 function buildSymbolIndex(text, options = {}) {
   const parsed = parseDocument(text);
   const documentId = options.documentId || '<document>';
   const records = [];
   const roots = [];
   const declarationByOffset = new Map();
+  const rootBindings = new Set();
+  const tokenIndexByStart = new Map();
+  parsed.codeTokens.forEach((token, index) => {
+    tokenIndexByStart.set(token.start, index);
+  });
 
   function makeRecord(symbol, parent) {
     const record = {
@@ -61,7 +67,7 @@ function buildSymbolIndex(text, options = {}) {
       parent,
       children: [],
       qualifiedName: symbol.name,
-      visibility: visibilityOf(symbol, parsed.codeTokens),
+      visibility: visibilityOf(symbol, parsed.codeTokens, tokenIndexByStart),
       ambiguous: false,
       bindings: new Set(),
       references: [],
@@ -172,6 +178,8 @@ function buildSymbolIndex(text, options = {}) {
     roots,
     moduleRecord,
     declarationByOffset,
+    rootBindings,
+    tokenIndexByStart,
     byName
   };
 
@@ -247,10 +255,6 @@ function updateNesting(depth, value) {
   return delta === 0 ? depth : depth + delta;
 }
 
-function tokenIndexAtStart(tokens, offset) {
-  return tokens.findIndex((token) => token.start === offset);
-}
-
 function markIdentifiers(tokens, starts, startIndex, endIndex) {
   for (let index = Math.max(0, startIndex); index <= Math.min(endIndex, tokens.length - 1); index += 1) {
     if (tokens[index].type === 'identifier') {
@@ -286,8 +290,8 @@ function collectTypeContexts(index) {
   const starts = new Set();
 
   for (const record of index.records) {
-    const declarationIndex = tokenIndexAtStart(tokens, record.declaration.startOffset);
-    const nameIndex = tokenIndexAtStart(tokens, record.selection.startOffset);
+    const declarationIndex = index.tokenIndexByStart.get(record.declaration.startOffset);
+    const nameIndex = index.tokenIndexByStart.get(record.selection.startOffset);
     if (declarationIndex === -1 || nameIndex === -1) {
       continue;
     }
@@ -351,7 +355,7 @@ function collectTypeContexts(index) {
         }
       }
       if (equalsIndex !== -1) {
-        markIdentifiers(tokens, starts, equalsIndex + 1, findBoundEnd(tokens, equalsIndex + 1, ';'));
+        markIdentifiers(tokens, starts, equalsIndex + 1, findBoundEnd(tokens, equalsIndex + 1, ';', false));
       }
     } else if (record.kind === 'field') {
       markIdentifiers(tokens, starts, declarationIndex, nameIndex - 1);
@@ -447,13 +451,17 @@ function collectTypeContexts(index) {
   return starts;
 }
 
-function findBoundEnd(tokens, start, defaultEnd = '{') {
-  let index = start;
-  while (index < tokens.length) {
-    if (tokens[index].value === defaultEnd || tokens[index].value === ';' || tokens[index].value === ',') {
+function findBoundEnd(tokens, start, defaultEnd = '{', stopAtComma = true) {
+  let depth = 0;
+  for (let index = start; index < tokens.length; index += 1) {
+    const value = tokens[index].value;
+    if (
+      depth === 0 &&
+      (value === defaultEnd || value === ';' || (stopAtComma && value === ','))
+    ) {
       return index - 1;
     }
-    index += 1;
+    depth = updateNesting(depth, value);
   }
   return tokens.length - 1;
 }
@@ -646,13 +654,14 @@ function collectLiteralFields(index) {
   const tokens = index.codeTokens;
   const targets = new Map();
 
-  for (const startOffset of index.typeContexts) {
-    const startIndex = tokenIndexAtStart(tokens, startOffset);
-    if (startIndex === -1 || !tokens[startIndex + 1] || tokens[startIndex + 1].value !== '{') {
-      continue;
-    }
+  for (let startIndex = 0; startIndex < tokens.length - 1; startIndex += 1) {
     const token = tokens[startIndex];
-    if (index.declarationByOffset.has(token.start)) {
+    if (
+      token.type !== 'identifier' ||
+      !index.typeContexts.has(token.start) ||
+      tokens[startIndex + 1].value !== '{' ||
+      index.declarationByOffset.has(token.start)
+    ) {
       continue;
     }
     const type = resolveSimple(index, token.value, token.start, TYPE_KINDS, { ignoreBindings: true });
@@ -873,6 +882,9 @@ function hasBindingConflict(index, record, newName) {
       }
       scope = scope.parent;
     }
+    if (index.rootBindings.has(newName)) {
+      return true;
+    }
   }
   return false;
 }
@@ -891,10 +903,8 @@ function collectParameterBindings(index) {
       continue;
     }
 
-    const nameIndex = index.codeTokens.findIndex(
-      (token) => token.start === record.selection.startOffset
-    );
-    if (nameIndex === -1) {
+    const nameIndex = index.tokenIndexByStart.get(record.selection.startOffset);
+    if (nameIndex === undefined) {
       continue;
     }
 
@@ -970,6 +980,8 @@ function collectLocalBindings(index) {
     const scope = scopeAt(index, token.start);
     if (scope) {
       scope.bindings.add(nameToken.value);
+    } else {
+      index.rootBindings.add(nameToken.value);
     }
   }
 }
@@ -1040,6 +1052,10 @@ function resolveSimple(index, name, offset, kinds, options = {}) {
     scope = scope.parent;
   }
 
+  if (!options.ignoreBindings && index.rootBindings.has(name)) {
+    return undefined;
+  }
+
   const topLevel = index.roots.filter(
     (record) => record.name === name && kinds.has(record.kind) && !record.ambiguous
   );
@@ -1056,7 +1072,6 @@ module.exports = {
   recordAtOffset,
   scopeAt,
   ancestors,
-  childrenOf,
   resolveSimple,
   resolveAtOffset,
   referenceAtOffset,
