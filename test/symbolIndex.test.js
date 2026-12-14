@@ -359,6 +359,34 @@ test('nested generic type uses resolve to one local declaration', () => {
   assert.equal(definition(text, 'Box', 3, index).record, box.record);
 });
 
+test('top-level bindings also shadow functions and types', () => {
+  const text = [
+    'module root;',
+    'int function target() { return 1; }',
+    'let int target = 0;',
+    'int function main() { return target(); }'
+  ].join('\n');
+  const index = indexOf(text);
+
+  assert.equal(definition(text, 'target', 1, index), undefined);
+  assert.equal(references(text, 'target', 0, false, index).ranges.length, 0);
+});
+
+test('type aliases with nested generic arguments resolve all local type names', () => {
+  const text = [
+    'module aliases;',
+    'struct Point { }',
+    'struct Failure { }',
+    'type Pair = Result<Point, Failure>;',
+    'int function use(Pair value) { return 0; }'
+  ].join('\n');
+  const index = indexOf(text);
+
+  assert.equal(definition(text, 'Point', 0, index).record, index.records.find((record) => record.name === 'Point'));
+  assert.equal(definition(text, 'Failure', 1, index).record, index.records.find((record) => record.name === 'Failure'));
+  assert.equal(references(text, 'Point', 0, true, index).ranges.length, 2);
+});
+
 test('rename rejects a new name that a local binding shadows at a call site', () => {
   const text = [
     'module binding;',
