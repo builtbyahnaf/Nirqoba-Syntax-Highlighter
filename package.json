@@ -1,8 +1,8 @@
 {
   "name": "nirqoba-syntax-highlighter",
   "displayName": "Nirqoba",
-  "description": "Offline Nirqoba language support for VS Code: syntax highlighting, outline, definition, references, safe rename, completion and hover help.",
-  "version": "0.4.0",
+  "description": "Offline Nirqoba language support for VS Code: syntax highlighting, outline, navigation, safe rename, completion, hover help and local structural diagnostics.",
+  "version": "0.5.0",
   "publisher": "nirqoba",
   "license": "MIT",
   "main": "./src/extension.js",
@@ -19,6 +19,7 @@
     "language",
     "syntax highlighting",
     "snippets",
+    "diagnostics",
     "offline"
   ],
   "activationEvents": [
@@ -54,7 +55,7 @@
     ]
   },
   "scripts": {
-    "test": "node --test test/manifest.test.js test/language-config.test.js test/grammar.test.js test/scopes.test.js test/snippets.test.js test/languageService.test.js test/parser.test.js test/symbolIndex.test.js test/extension.test.js test/offline.test.js",
+    "test": "node --test test/manifest.test.js test/language-config.test.js test/grammar.test.js test/scopes.test.js test/snippets.test.js test/languageService.test.js test/parser.test.js test/symbolIndex.test.js test/diagnostics.test.js test/extension.test.js test/offline.test.js",
     "vscode:prepublish": "npm test",
     "package": "vsce package --no-dependencies --allow-missing-repository"
   },
