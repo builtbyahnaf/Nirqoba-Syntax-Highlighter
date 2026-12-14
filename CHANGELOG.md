@@ -25,7 +25,7 @@ All notable changes to the Nirqoba VS Code extension are recorded here.
 
 ### Validation
 
-- 96 tests pass; all 75 v0.3.0 tests remain and were not weakened.
+- 97 tests pass; all 75 v0.3.0 tests remain and were not weakened.
 - Isolated VS Code 1.146.0: definition jumped from the call to the declaration, references listed two results, rename changed both the declaration and call, completion showed only the 11 `memory` APIs, and hover showed the bundled signature and example.
 - No runtime dependencies, network access, language server, compiler call or external process.
 

@@ -141,7 +141,7 @@ No diagnostics are produced. The parser tries only to keep the outline useful wh
 
 The suite covers tokenizer offsets, masking, hierarchy, exact ranges, multiline declarations, generics, nested declarations, comments and strings, malformed input, deep nesting, large files, completion contexts, `self.` and local-type completion, hover content, definition for every declaration family, references before and after declarations, shadowing, duplicates, qualified names, rename safety and offline boundaries.
 
-The final suite has 96 passing tests. The v0.3.0 suite had 75; all 75 remain in the suite and none were weakened.
+The final suite has 97 passing tests. The v0.3.0 suite had 75; all 75 remain in the suite and none were weakened.
 
 Benchmark input for parsing is the existing 3,002-line, 55,774-byte, 401-top-level-symbol source. Five local runs produced parse averages of 5.33, 5.19, 4.11, 4.20 and 3.59 ms, with a median of 4.20 ms. Version 0.3.0 recorded 3.25 ms in its earlier run. No parser speedup is claimed: the added index work is separate from parsing.
 
