@@ -2,6 +2,45 @@
 
 All notable changes to the Nirqoba VS Code extension are recorded here.
 
+## [0.5.0] - 2026-12-14
+
+### Added
+
+- Local diagnostic engine in `src/diagnostics.js` with stable structural (`NRQ1001`-`NRQ1006`), declaration (`NRQ2001`-`NRQ2003`) and reference (`NRQ3001`) codes.
+- Exact ranges and related information for delimiter errors, duplicate declarations and other detectable problems.
+- Delimiter recovery that ignores comments and literals, reports only the deepest unclosed opener and suppresses cascading errors from one malformed construct.
+- Same-scope duplicate detection that respects nested scopes and separate parents.
+- `impl` header validation for a missing interface, `for` keyword or target type.
+- Type alias validation for a missing `=` when the declaration is terminated.
+- `self` validation outside class, struct, interface and `impl` methods.
+- Native VS Code diagnostic collection with open, change, save and close lifecycle handling.
+- Diagnostic tests for every code, exact ranges, nested delimiters, comments and literals, multiline declarations, duplicates, shadowing, qualified names, imports, unknown receivers, malformed input, cascading recovery, large files and lifecycle behaviour.
+- `scripts/diagnostics-benchmark.js` with separate tokenization, parsing, index, structural, symbol and full-pass measurements for small, medium, large, deep, malformed and declaration-heavy fixtures.
+
+### Changed
+
+- The VS Code adapter now owns one diagnostic collection and four document lifecycle listeners in addition to the six existing providers: 11 subscriptions in total.
+- The diagnostic implementation is split into a stable catalog, shared helpers, structural passes, declaration/reference passes and the public `diagnostics.js` orchestrator.
+- Diagnostics are analysed synchronously from one shared parse and symbol index per pass. No timers, workers, debounce delays or caches were added.
+- Existing open Nirqoba documents are analysed once at activation so diagnostics appear without requiring an edit.
+- The manifest description and keywords now mention local diagnostics.
+- Version is now `0.5.0`.
+
+### Fixed
+
+- A malformed declaration no longer produces a second unclosed-body diagnostic for the same damage.
+- An unclosed generic list suppresses the downstream unclosed body report.
+- A recovered mismatched delimiter no longer leaves a cascading unclosed outer delimiter.
+
+### Validation
+
+- 135 tests pass; all 97 v0.4.0 tests remain and were not weakened, and all 75 v0.3.0 tests also remain.
+- No runtime dependencies, network access, language server, compiler call or external process.
+- Isolated VS Code 1.146.0 with the candidate package: the broken fixture showed 5 diagnostics (`NRQ2003`, `NRQ2001`, `NRQ1004`, `NRQ3001`, `NRQ1001`), valid and incomplete fixtures showed 0, an external unclosed-struct edit changed the count to 1, restoring it returned to 0, and closing the document cleared its diagnostics.
+- Real VS Code provider commands: definition resolved the `area` call to the declaration on line 56, references returned 2, document symbols returned 15, `memory.` returned 11 completions including `allocate`, hover returned the bundled signature, and rename returned 2 edits.
+- Final 0.5.0 VSIX (`nirqoba-syntax-highlighter-0.5.0.vsix`, 20 files, 53,303 bytes) installed in a fresh isolated VS Code 1.146.0 profile and repeated the same diagnostic and provider checks: broken fixture 5 diagnostics, valid fixture 0, definition line 56, 2 references, 15 symbols, 11 `memory.` completions, hover signature, 2 rename edits, and close clearing 5 diagnostics to 0.
+- Final package validation is complete for version 0.5.0.
+
 ## [0.4.0] - 2026-12-14
 
 ### Added
