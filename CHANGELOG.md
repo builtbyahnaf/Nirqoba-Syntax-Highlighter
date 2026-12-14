@@ -2,6 +2,33 @@
 
 All notable changes to the Nirqoba VS Code extension are recorded here.
 
+## [0.4.0] - 2026-12-14
+
+### Added
+
+- Document-scoped symbol index with declaration identity, parent scope, qualified names, visibility, ambiguity tracking and verified reference ranges.
+- Go to Definition for local functions, methods, structs, classes, interfaces, enums, type aliases, modules, fields and enum variants.
+- Find References for verified local declarations and usages, with optional declaration inclusion.
+- Safe Rename Symbol for local functions, methods, types, fields and variants. Invalid, reserved, conflicting, shadowed and unresolved renames are rejected with a clear error.
+- Context resolution for type positions, calls, qualified members, `self.` members and struct-literal field labels. Unresolved receivers return no result instead of a guess.
+- Local type suggestions in type positions and imported-module suggestions after `import`, with duplicate labels removed.
+- Navigation tests for every declaration family, references before and after declarations, nested shadowing, duplicates, qualified names, rename safety, malformed input and large files.
+- `scripts/navigation-benchmark.js` for parsing, index construction and each provider operation.
+
+### Changed
+
+- The VS Code adapter now registers six providers: document symbols, completion, hover, definition, references and rename.
+- Symbol records expose exact selection offsets in addition to line and character ranges.
+- `parseDocument(text)` returns one tokenization for both symbols and navigation; `parseSymbols(text)` remains compatible.
+- Rename checks comments, strings, unrelated identifiers, unresolved calls and members, same-scope conflicts and local shadowing before it generates edits.
+- Version is now `0.4.0`.
+
+### Validation
+
+- 96 tests pass; all 75 v0.3.0 tests remain and were not weakened.
+- Isolated VS Code 1.146.0: definition jumped from the call to the declaration, references listed two results, rename changed both the declaration and call, completion showed only the 11 `memory` APIs, and hover showed the bundled signature and example.
+- No runtime dependencies, network access, language server, compiler call or external process.
+
 ## [0.3.0] - 2026-12-13
 
 ### Added
