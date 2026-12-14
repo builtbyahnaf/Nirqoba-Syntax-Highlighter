@@ -1,6 +1,6 @@
 # Local Intelligence Architecture
 
-This document describes the offline language services added in version 0.3.0. Everything runs inside the VS Code extension host. There is no language server, compiler call, network request, background worker or runtime dependency.
+This document describes the offline language services in version 0.4.0. Everything runs inside the VS Code extension host. There is no language server, compiler call, network request, background worker or runtime dependency.
 
 ## Pipeline
 
@@ -17,10 +17,12 @@ comment removal + bracket matching
 declaration scan -> hierarchy -> members
    |
    v
-src/languageService.js: symbols, completion contexts, hover lookup
+src/symbolIndex.js: identity, scopes, qualified names, verified references
+   |
+   +--> src/languageService.js: symbols, completion contexts, hover lookup
    |
    v
-src/extension.js: VS Code providers
+src/extension.js: document, completion, hover, definition, reference and rename providers
 ```
 
 `src/languageData.js` owns the bundled keyword, type, built-in, module and member API tables plus hover metadata. It has no VS Code imports.
@@ -60,6 +62,7 @@ Each symbol exposes:
 
 - `name`, `kind`, `detail`
 - `startOffset`, `endOffset`
+- `selectionOffset`, `selectionEndOffset`
 - `start`, `end` and `selection` as `{line, character}` ranges
 - legacy `startLine`, `endLine`, `selectionLine`, `selectionCharacter`
 - `children`
@@ -67,6 +70,41 @@ Each symbol exposes:
 Selection ranges cover only the declared name. Declaration ranges start at the first modifier or annotation and end at the closing brace or semicolon.
 
 Supported kinds: `module`, `function`, `method`, `struct`, `class`, `interface`, `enum`, `type`, `impl`, `field` and `variant`.
+
+`parseDocument(text)` returns the token stream and symbols from one tokenization. `parseSymbols(text)` remains the compatibility facade. This lets navigation reuse token offsets instead of parsing the document twice.
+
+## Symbol identity and references
+
+`buildSymbolIndex(text, { documentId })` turns parser symbols into document-scoped records. Each record contains:
+
+- `name`, `kind`, `documentId`
+- the parser symbol and its exact declaration and name ranges
+- `parent` and the nearest lexical `scope`
+- `qualifiedName`, such as `visual.Point.x` or `visual.Counter.next`
+- `visibility` when a `public`, `private` or `protected` modifier is present
+- `ambiguous` when another navigable declaration has the same name in the same parent
+- `references`, containing verified token ranges
+
+A declaration is identified by its document and source position, not by its spelling. A reference resolves only when the surrounding structure establishes a target:
+
+- type positions in parameters, fields, return types, type aliases, impl headers, local declarations, casts, `sizeof` and generic arguments;
+- function and constructor call positions;
+- qualified accesses where the receiver is a local type or module, including `Shape.Circle` and `Counter.make`;
+- `self.field` and `self.method()` inside a class, struct, interface or impl;
+- field labels in a struct literal whose type name resolves locally.
+
+Unqualified calls and type names walk the nearest scope outward. Local parameters and bindings shadow outer functions and types. Duplicate declarations in one scope are marked ambiguous and are not resolved. Arbitrary expression identifiers and unresolved receivers are never matched by spelling alone.
+
+The index does not infer local variable types. `value.field` therefore has no definition or reference unless `value` is a resolved type name or `self`. Impl block names are compound ranges, not renameable identifiers; the interface and target type names inside an impl header resolve normally.
+
+## Navigation operations
+
+- `getDefinition(index, offset)` returns the declaration range of the record at a declaration or verified reference, or nothing when it is unresolved or ambiguous.
+- `getReferences(index, offset, includeDeclaration)` returns the declaration when requested and all verified reference ranges in the current document.
+- `prepareRename(index, offset)` returns a rename target only for a unique, supported local declaration. Module names return nothing.
+- `getRenameRanges(index, offset, newName)` validates the identifier against Nirqoba lexical rules and bundled reserved names, rejects conflicts in the same scope, rejects unresolved occurrences that could refer to the symbol, and rejects names shadowed by a local binding at a verified call site. It returns exact ranges for the declaration and references.
+
+Each extension provider builds one index for its operation. There is no document cache: a 3,000-line file is fast enough to index on demand, and caching would add invalidation rules without a measured need.
 
 ## Malformed input
 
@@ -87,13 +125,13 @@ No diagnostics are produced. The parser tries only to keep the outline useful wh
 
 | Context | Trigger examples | Entries |
 | --- | --- | --- |
-| `modules` | `import `, `import li` | standard modules |
-| `types` | `let `, `var `, `as `, `-> `, `ptr `, `borrow `, `where T: `, `Result<` | known types |
+| `modules` | `import `, `import li` | standard modules and imports already in the document |
+| `types` | `let `, `var `, `as `, `-> `, `ptr `, `borrow `, `where T: `, `Result<` | known types and local type declarations |
 | `members` | `memory.`, `memory.al`, `list.`, `task.`, `self.` | verified APIs or enclosing type members |
 | `none` | declaration names, unknown member access | no suggestions |
 | `all` | ordinary expression positions | all 137 static entries |
 
-`self.` is the only context that parses the document. It finds the innermost enclosing container and lists that container's fields and methods. Other member menus are receiver-filtered from the bundled API tables. Unknown receivers return no suggestions instead of keyword noise.
+`self.` and type positions parse declarations from the current document. `self.` finds the innermost enclosing container and lists that container's fields and methods. Type positions add local struct, class, interface, enum and type-alias names after the bundled types, with duplicate labels removed. Import positions add aliases or module names already imported by the document. Other member menus are receiver-filtered from the bundled API tables. Unknown receivers return no suggestions instead of keyword noise.
 
 ## Hover
 
@@ -101,19 +139,22 @@ No diagnostics are produced. The parser tries only to keep the outline useful wh
 
 ## Testing and performance
 
-The suite covers tokenizer offsets, masking, hierarchy, exact ranges, multiline declarations, generics, nested declarations, comments and strings, malformed input, deep nesting, large files, completion contexts, `self.` filtering, hover content, activation, offline boundaries and packaging resources.
+The suite covers tokenizer offsets, masking, hierarchy, exact ranges, multiline declarations, generics, nested declarations, comments and strings, malformed input, deep nesting, large files, completion contexts, `self.` and local-type completion, hover content, definition for every declaration family, references before and after declarations, shadowing, duplicates, qualified names, rename safety and offline boundaries.
 
-Benchmark input: 3,002 lines, 55,774 bytes, 401 top-level symbols. `node scripts/benchmark.js` measured:
+The final suite has 96 passing tests. The v0.3.0 suite had 75; all 75 remain in the suite and none were weakened.
 
-- v0.2.0 line scanner baseline: 3.25 ms average per parse.
-- v0.3.0 tokenizer parser: 3.53 ms on the first run, with later runs between 3.62 ms and 4.97 ms and a median of 4.20 ms.
+Benchmark input for parsing is the existing 3,002-line, 55,774-byte, 401-top-level-symbol source. Five local runs produced parse averages of 5.33, 5.19, 4.11, 4.20 and 3.59 ms, with a median of 4.20 ms. Version 0.3.0 recorded 3.25 ms in its earlier run. No parser speedup is claimed: the added index work is separate from parsing.
 
-The new parser does more work per parse. The measured cost comes from tokenization, bracket matching, hierarchy and member extraction. Parsing is still a few milliseconds for a 3,000-line file and remains synchronous inside the extension host.
+The navigation benchmark adds real call sites: 3,201 lines, 61,943 bytes, 801 records and 199 verified references. Five local runs gave medians of 4.50 ms for parsing, 10.46 ms for index construction, 0.002 ms for a definition lookup on a built index, 0.008 ms for a references lookup, 0.240 ms for rename validation and 10.10 ms for a full definition operation that builds one index. The first measured index implementation took 90.64 ms; reusing token offsets and scanning modifiers backwards reduced it to about 10 ms on the same input. There is no implicit cache: each extension operation builds one index.
 
 ## Known limits
 
-- Syntax only: no type checking, symbol resolution, import resolution or expression evaluation.
-- Context detection is line-local; it does not know the declared type of a receiver.
-- `self.` members come from the current document only.
+- Document-scoped only: no cross-file or workspace index, import resolution or compiler symbol table.
+- Syntax only: no type checking, overload resolution or expression evaluation.
+- Arbitrary receiver types are not inferred. Fields resolve through `self.` or a resolved struct-literal type.
+- Modules and impl blocks are not renameable. Interface and target type names inside an impl header do resolve.
+- Duplicate declarations in one scope are ambiguous and produce no navigation or rename result.
+- `self.` members and local type suggestions come from the current document only.
 - Standard-library member lists contain only APIs verified from the bundled language reference.
-- Unusual whitespace or non-documented syntax may produce an incomplete outline.
+- Unusual whitespace or non-documented syntax may produce an incomplete outline or an unresolved reference.
+- Type checking, diagnostics and formatting remain outside this extension by design.
