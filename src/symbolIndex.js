@@ -1,0 +1,1039 @@
+'use strict';
+
+const { parseDocument } = require('./parser');
+const { KEYWORDS, findDocumentation } = require('./languageData');
+
+const TYPE_KINDS = new Set(['struct', 'class', 'interface', 'enum', 'type']);
+const MEMBER_KINDS = new Set(['field', 'method', 'variant']);
+const CALLABLE_KINDS = new Set(['function', 'method', 'struct', 'class', 'type']);
+const SCOPE_KINDS = new Set([
+  'module', 'function', 'method', 'struct', 'class', 'interface', 'enum', 'impl', 'type'
+]);
+const NAVIGABLE_KINDS = new Set([
+  'module', 'function', 'method', 'struct', 'class', 'interface', 'enum', 'type', 'field', 'variant'
+]);
+const MODIFIERS = new Set(['public', 'private', 'protected']);
+
+function tokenRange(token) {
+  return {
+    start: { line: token.line, character: token.column },
+    end: { line: token.endLine, character: token.endColumn }
+  };
+}
+
+function symbolRange(symbol) {
+  return {
+    start: { line: symbol.selection.start.line, character: symbol.selection.start.character },
+    end: { line: symbol.selection.end.line, character: symbol.selection.end.character }
+  };
+}
+
+function visibilityOf(symbol, tokens) {
+  for (const token of tokens) {
+    if (token.start < symbol.startOffset || token.end > symbol.selectionOffset) {
+      continue;
+    }
+    if (MODIFIERS.has(token.value)) {
+      return token.value;
+    }
+  }
+  return undefined;
+}
+
+function childrenOf(record) {
+  return record.children;
+}
+
+function buildSymbolIndex(text, options = {}) {
+  const parsed = parseDocument(text);
+  const documentId = options.documentId || '<document>';
+  const records = [];
+  const roots = [];
+  const declarationByOffset = new Map();
+
+  function makeRecord(symbol, parent) {
+    const record = {
+      id: records.length,
+      name: symbol.name,
+      kind: symbol.kind,
+      documentId,
+      symbol,
+      parent,
+      children: [],
+      qualifiedName: symbol.name,
+      visibility: visibilityOf(symbol, parsed.codeTokens),
+      ambiguous: false,
+      bindings: new Set(),
+      references: [],
+      declaration: {
+        startOffset: symbol.startOffset,
+        endOffset: symbol.endOffset,
+        range: {
+          start: { line: symbol.start.line, character: symbol.start.character },
+          end: { line: symbol.end.line, character: symbol.end.character }
+        }
+      },
+      selection: {
+        startOffset: symbol.selectionOffset,
+        endOffset: symbol.selectionEndOffset,
+        range: symbolRange(symbol)
+      }
+    };
+
+    records.push(record);
+    if (record.kind !== 'impl') {
+      declarationByOffset.set(record.selection.startOffset, record);
+    }
+    return record;
+  }
+
+  function visit(symbol, parent) {
+    const record = makeRecord(symbol, parent);
+    if (parent) {
+      parent.children.push(record);
+    } else {
+      roots.push(record);
+    }
+    for (const child of symbol.children) {
+      visit(child, record);
+    }
+  }
+
+  for (const symbol of parsed.symbols) {
+    visit(symbol, null);
+  }
+
+  const moduleRecord = roots.find((record) => record.kind === 'module');
+
+  for (const record of records) {
+    if (!record.parent) {
+      record.qualifiedName = record.kind === 'module'
+        ? record.name
+        : `${moduleRecord ? `${moduleRecord.name}.` : ''}${record.name}`;
+      continue;
+    }
+    record.qualifiedName = `${record.parent.qualifiedName}.${record.name}`;
+  }
+
+  const groups = new Map();
+  for (const record of records) {
+    if (!NAVIGABLE_KINDS.has(record.kind)) {
+      continue;
+    }
+    const key = `${record.parent ? record.parent.id : 'root'}|${record.name}`;
+    const group = groups.get(key);
+    if (group) {
+      group.push(record);
+    } else {
+      groups.set(key, [record]);
+    }
+  }
+
+  for (const group of groups.values()) {
+    if (group.length < 2) {
+      continue;
+    }
+    for (const record of group) {
+      record.ambiguous = true;
+    }
+  }
+
+  const markTainted = (record) => {
+    if (record.ambiguous) {
+      for (const child of record.children) {
+        child.ambiguous = true;
+      }
+    }
+    for (const child of record.children) {
+      markTainted(child);
+    }
+  };
+  for (const root of roots) {
+    markTainted(root);
+  }
+
+  const byName = new Map();
+  for (const record of records) {
+    const group = byName.get(record.name);
+    if (group) {
+      group.push(record);
+    } else {
+      byName.set(record.name, [record]);
+    }
+  }
+
+  const index = {
+    text,
+    documentId,
+    tokens: parsed.tokens,
+    codeTokens: parsed.codeTokens,
+    symbols: parsed.symbols,
+    records,
+    roots,
+    moduleRecord,
+    declarationByOffset,
+    byName
+  };
+
+  collectParameterBindings(index);
+  collectLocalBindings(index);
+  index.typeContexts = collectTypeContexts(index);
+  collectReferences(index);
+  return index;
+}
+
+function findClosing(tokens, openIndex, open, close) {
+  let depth = 0;
+  for (let index = openIndex; index < tokens.length; index += 1) {
+    if (tokens[index].value === open) {
+      depth += 1;
+    } else if (tokens[index].value === close) {
+      depth -= 1;
+      if (depth === 0) {
+        return index;
+      }
+    }
+  }
+  return tokens.length - 1;
+}
+
+function splitTopLevel(tokens, start, end, separator) {
+  const segments = [];
+  let depth = 0;
+  let segmentStart = start;
+
+  for (let index = start; index <= end; index += 1) {
+    const value = tokens[index].value;
+    if (value === separator && depth === 0) {
+      segments.push(tokens.slice(segmentStart, index));
+      segmentStart = index + 1;
+      continue;
+    }
+    depth = updateNesting(depth, value);
+  }
+
+  segments.push(tokens.slice(segmentStart, end + 1));
+  return segments;
+}
+
+function lastIdentifier(tokens) {
+  for (let index = tokens.length - 1; index >= 0; index -= 1) {
+    if (tokens[index].type === 'identifier') {
+      return tokens[index];
+    }
+  }
+  return undefined;
+}
+
+function angleDelta(value) {
+  if (!/^[<>]+$/.test(value)) {
+    return 0;
+  }
+  let delta = 0;
+  for (const character of value) {
+    delta += character === '<' ? 1 : -1;
+  }
+  return delta;
+}
+
+function updateNesting(depth, value) {
+  if (value === '(' || value === '[' || value === '{') {
+    return depth + 1;
+  }
+  if (value === ')' || value === ']' || value === '}') {
+    return depth - 1;
+  }
+  const delta = angleDelta(value);
+  return delta === 0 ? depth : depth + delta;
+}
+
+function tokenIndexAtStart(tokens, offset) {
+  return tokens.findIndex((token) => token.start === offset);
+}
+
+function markIdentifiers(tokens, starts, startIndex, endIndex) {
+  for (let index = Math.max(0, startIndex); index <= Math.min(endIndex, tokens.length - 1); index += 1) {
+    if (tokens[index].type === 'identifier') {
+      starts.add(tokens[index].start);
+    }
+  }
+}
+
+function markParameterTypes(tokens, starts, openIndex, closeIndex) {
+  const segments = splitTopLevel(tokens, openIndex + 1, closeIndex - 1, ',');
+  for (const segment of segments) {
+    const identifiers = segment.filter((token) => token.type === 'identifier');
+    if (identifiers.length < 2) {
+      continue;
+    }
+    const nameToken = identifiers[identifiers.length - 1];
+    for (const token of identifiers) {
+      if (token !== nameToken) {
+        starts.add(token.start);
+      }
+    }
+  }
+}
+
+function collectTypeContexts(index) {
+  const tokens = index.codeTokens;
+  const starts = new Set();
+
+  for (const record of index.records) {
+    const declarationIndex = tokenIndexAtStart(tokens, record.declaration.startOffset);
+    const nameIndex = tokenIndexAtStart(tokens, record.selection.startOffset);
+    if (declarationIndex === -1 || nameIndex === -1) {
+      continue;
+    }
+
+    if (record.kind === 'function' || record.kind === 'method') {
+      let functionIndex = nameIndex;
+      while (functionIndex > declarationIndex && tokens[functionIndex].value !== 'function') {
+        functionIndex -= 1;
+      }
+      markIdentifiers(tokens, starts, declarationIndex, functionIndex - 1);
+
+      let openIndex = -1;
+      for (let cursor = nameIndex + 1; cursor < tokens.length; cursor += 1) {
+        if (tokens[cursor].value === '(') {
+          openIndex = cursor;
+          break;
+        }
+        if (tokens[cursor].value === '{' || tokens[cursor].value === ';') {
+          break;
+        }
+      }
+      if (openIndex !== -1) {
+        const closeIndex = findClosing(tokens, openIndex, '(', ')');
+        markParameterTypes(tokens, starts, openIndex, closeIndex);
+      }
+
+      let whereIndex = -1;
+      for (let cursor = Math.max(openIndex, nameIndex); cursor < tokens.length; cursor += 1) {
+        if (tokens[cursor].value === 'where') {
+          whereIndex = cursor;
+          break;
+        }
+        if (tokens[cursor].value === '{' || tokens[cursor].value === ';') {
+          break;
+        }
+      }
+      if (whereIndex !== -1) {
+        let colonIndex = -1;
+        for (let cursor = whereIndex + 1; cursor < tokens.length; cursor += 1) {
+          if (tokens[cursor].value === ':') {
+            colonIndex = cursor;
+            break;
+          }
+          if (tokens[cursor].value === '{' || tokens[cursor].value === ';') {
+            break;
+          }
+        }
+        if (colonIndex !== -1) {
+          markIdentifiers(tokens, starts, colonIndex + 1, findBoundEnd(tokens, colonIndex + 1));
+        }
+      }
+    } else if (record.kind === 'type') {
+      let equalsIndex = -1;
+      for (let cursor = nameIndex + 1; cursor < tokens.length; cursor += 1) {
+        if (tokens[cursor].value === '=') {
+          equalsIndex = cursor;
+          break;
+        }
+        if (tokens[cursor].value === ';' || tokens[cursor].value === '}') {
+          break;
+        }
+      }
+      if (equalsIndex !== -1) {
+        markIdentifiers(tokens, starts, equalsIndex + 1, findBoundEnd(tokens, equalsIndex + 1, ';'));
+      }
+    } else if (record.kind === 'field') {
+      markIdentifiers(tokens, starts, declarationIndex, nameIndex - 1);
+    } else if (record.kind === 'variant') {
+      let openIndex = nameIndex + 1;
+      if (tokens[openIndex] && tokens[openIndex].value === '(') {
+        const closeIndex = findClosing(tokens, openIndex, '(', ')');
+        markParameterTypes(tokens, starts, openIndex, closeIndex);
+      }
+    } else if (record.kind === 'impl') {
+      let forIndex = -1;
+      let openIndex = -1;
+      for (let cursor = declarationIndex + 1; cursor < tokens.length; cursor += 1) {
+        if (tokens[cursor].value === 'for') {
+          forIndex = cursor;
+          break;
+        }
+        if (tokens[cursor].value === '{' || tokens[cursor].value === ';') {
+          openIndex = cursor;
+          break;
+        }
+      }
+      if (forIndex !== -1) {
+        markIdentifiers(tokens, starts, declarationIndex + 1, forIndex - 1);
+        let targetEnd = forIndex + 1;
+        while (targetEnd < tokens.length) {
+          if (tokens[targetEnd].value === '{' || tokens[targetEnd].value === ';') {
+            break;
+          }
+          targetEnd += 1;
+        }
+        markIdentifiers(tokens, starts, forIndex + 1, targetEnd - 1);
+      }
+    }
+  }
+
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+
+    if (token.value === 'as' || token.value === '->') {
+      markTypePath(tokens, starts, index + 1);
+    } else if (token.value === 'sizeof' && tokens[index + 1] && tokens[index + 1].value === '(') {
+      const closeIndex = findClosing(tokens, index + 1, '(', ')');
+      markIdentifiers(tokens, starts, index + 2, closeIndex - 1);
+    } else if (token.value === 'where') {
+      let colonIndex = -1;
+      for (let cursor = index + 1; cursor < tokens.length; cursor += 1) {
+        if (tokens[cursor].value === ':') {
+          colonIndex = cursor;
+          break;
+        }
+        if (tokens[cursor].value === '{' || tokens[cursor].value === ';') {
+          break;
+        }
+      }
+      if (colonIndex !== -1) {
+        markIdentifiers(tokens, starts, colonIndex + 1, findBoundEnd(tokens, colonIndex + 1));
+      }
+    }
+  }
+
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (token.value === 'let' || token.value === 'var' || token.value === 'const') {
+      const endIndex = statementEnd(tokens, index + 1);
+      let equalsIndex = -1;
+      let depth = 0;
+      for (let cursor = index + 1; cursor < endIndex; cursor += 1) {
+        if (tokens[cursor].value === '=' && depth === 0) {
+          equalsIndex = cursor;
+          break;
+        }
+        depth = updateNesting(depth, tokens[cursor].value);
+      }
+      const nameEnd = equalsIndex === -1 ? endIndex : equalsIndex;
+      let nameIndex = -1;
+      for (let cursor = nameEnd - 1; cursor > index; cursor -= 1) {
+        if (tokens[cursor].type === 'identifier') {
+          nameIndex = cursor;
+          break;
+        }
+      }
+      if (nameIndex !== -1) {
+        markIdentifiers(tokens, starts, index + 1, nameIndex - 1);
+      }
+    }
+
+    if (token.type === 'identifier' && tokens[index + 1] && tokens[index + 1].value === '{') {
+      starts.add(token.start);
+    }
+  }
+
+  return starts;
+}
+
+function findBoundEnd(tokens, start, defaultEnd = '{') {
+  let index = start;
+  while (index < tokens.length) {
+    if (tokens[index].value === defaultEnd || tokens[index].value === ';' || tokens[index].value === ',') {
+      return index - 1;
+    }
+    index += 1;
+  }
+  return tokens.length - 1;
+}
+
+function markTypePath(tokens, starts, start) {
+  let index = start;
+  let depth = 0;
+  while (index < tokens.length) {
+    const token = tokens[index];
+    if (token.value === '(' || token.value === ')' || token.value === ';' || token.value === '{' || token.value === '}') {
+      break;
+    }
+    if (token.type === 'identifier') {
+      starts.add(token.start);
+    } else if (token.value === '<') {
+      depth += 1;
+    } else if (token.value === '>' || token.value === '>>') {
+      depth += angleDelta(token.value);
+      if (depth <= 0) {
+        index += 1;
+        break;
+      }
+    } else if (token.value === ',' && depth === 0) {
+      break;
+    }
+    index += 1;
+  }
+}
+
+function addReference(index, record, token) {
+  if (!record || record.ambiguous || index.declarationByOffset.has(token.start)) {
+    return;
+  }
+  for (let parent = record.parent; parent; parent = parent.parent) {
+    if (parent.ambiguous) {
+      return;
+    }
+  }
+  if (index.referenceByStart.has(token.start)) {
+    return;
+  }
+
+  const reference = {
+    startOffset: token.start,
+    endOffset: token.end,
+    range: tokenRange(token)
+  };
+  record.references.push(reference);
+  index.referenceByStart.set(token.start, { record, token, reference });
+  index.referenceTokens.push({ start: token.start, end: token.end, record, token, reference });
+}
+
+function directMembers(record, name) {
+  if (!record) {
+    return [];
+  }
+  return record.children.filter(
+    (child) => child.name === name && MEMBER_KINDS.has(child.kind) && !child.ambiguous
+  );
+}
+
+function moduleMembers(index, name) {
+  return index.roots.filter(
+    (record) => !record.parent && record.name === name && NAVIGABLE_KINDS.has(record.kind)
+  );
+}
+
+function implTargetRecord(index, impl) {
+  const match = / for (.+)$/.exec(impl.name);
+  if (!match) {
+    return undefined;
+  }
+  const target = match[1].split('<')[0];
+  const identifiers = target.match(/[A-Za-z_][A-Za-z0-9_]*/g);
+  if (!identifiers || identifiers.length === 0) {
+    return undefined;
+  }
+  return resolveSimple(index, identifiers[identifiers.length - 1], impl.declaration.startOffset, TYPE_KINDS);
+}
+
+function selfContainer(index, offset) {
+  let scope = scopeAt(index, offset);
+  while (scope) {
+    if (scope.kind === 'impl') {
+      return { record: scope, target: implTargetRecord(index, scope) };
+    }
+    if (scope.kind === 'class' || scope.kind === 'struct' || scope.kind === 'interface') {
+      return { record: scope, target: scope };
+    }
+    scope = scope.parent;
+  }
+  return undefined;
+}
+
+function selfMember(container, name) {
+  if (!container) {
+    return undefined;
+  }
+  const own = directMembers(container.record, name);
+  if (own.length === 1) {
+    return own[0];
+  }
+  if (own.length > 1) {
+    return undefined;
+  }
+  if (container.target && container.target !== container.record) {
+    const targetMembers = directMembers(container.target, name);
+    return targetMembers.length === 1 ? targetMembers[0] : undefined;
+  }
+  return undefined;
+}
+
+function resolveQualified(index, tokens, tokenIndex, token) {
+  const dot = tokens[tokenIndex - 1];
+  const receiver = tokens[tokenIndex - 2];
+  if (!dot || !receiver || (dot.value !== '.' && dot.value !== '::')) {
+    return;
+  }
+
+  const memberName = token.value;
+  if (receiver.value === 'self') {
+    const member = selfMember(selfContainer(index, token.start), memberName);
+    addReference(index, member, token);
+    return;
+  }
+
+  if (receiver.type !== 'identifier') {
+    return;
+  }
+
+  const receiverKinds = new Set([...TYPE_KINDS, 'module']);
+  const receiverRecord = resolveSimple(index, receiver.value, receiver.start, receiverKinds);
+  if (!receiverRecord) {
+    return;
+  }
+
+  addReference(index, receiverRecord, receiver);
+
+  const members = receiverRecord.kind === 'module'
+    ? moduleMembers(index, memberName)
+    : directMembers(receiverRecord, memberName);
+  if (members.length === 1) {
+    addReference(index, members[0], token);
+  }
+}
+
+function isCallStart(tokens, index) {
+  let cursor = index + 1;
+  if (!tokens[cursor]) {
+    return false;
+  }
+  if (tokens[cursor].value === '<') {
+    let depth = 1;
+    cursor += 1;
+    while (cursor < tokens.length && depth > 0) {
+      const value = tokens[cursor].value;
+      if (value === '<') {
+        depth += 1;
+      } else if (/^>+$/.test(value)) {
+        depth -= value.length;
+      }
+      cursor += 1;
+    }
+  }
+  return Boolean(tokens[cursor] && tokens[cursor].value === '(');
+}
+
+function findBraceEnd(tokens, openIndex) {
+  let depth = 0;
+  for (let index = openIndex; index < tokens.length; index += 1) {
+    if (tokens[index].value === '{') {
+      depth += 1;
+    } else if (tokens[index].value === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        return index;
+      }
+    }
+  }
+  return tokens.length - 1;
+}
+
+function collectLiteralFields(index) {
+  const tokens = index.codeTokens;
+  const targets = new Map();
+
+  for (const startOffset of index.typeContexts) {
+    const startIndex = tokenIndexAtStart(tokens, startOffset);
+    if (startIndex === -1 || !tokens[startIndex + 1] || tokens[startIndex + 1].value !== '{') {
+      continue;
+    }
+    const token = tokens[startIndex];
+    if (index.declarationByOffset.has(token.start)) {
+      continue;
+    }
+    const type = resolveSimple(index, token.value, token.start, TYPE_KINDS);
+    if (!type) {
+      continue;
+    }
+
+    const closeIndex = findBraceEnd(tokens, startIndex + 1);
+    let depth = 1;
+    for (let cursor = startIndex + 2; cursor < closeIndex; cursor += 1) {
+      const current = tokens[cursor];
+      if (current.value === '{') {
+        depth += 1;
+      } else if (current.value === '}') {
+        depth -= 1;
+      } else if (
+        depth === 1 &&
+        current.type === 'identifier' &&
+        tokens[cursor + 1] &&
+        tokens[cursor + 1].value === ':'
+      ) {
+        const field = type.children.find(
+          (child) => child.kind === 'field' && child.name === current.value && !child.ambiguous
+        );
+        if (field) {
+          targets.set(current.start, field);
+        }
+      }
+    }
+  }
+
+  return targets;
+}
+
+function collectReferences(index) {
+  const tokens = index.codeTokens;
+  index.referenceByStart = new Map();
+  index.referenceTokens = [];
+  index.fieldLabelTargets = collectLiteralFields(index);
+
+  for (let indexToken = 0; indexToken < tokens.length; indexToken += 1) {
+    const token = tokens[indexToken];
+    if (token.type !== 'identifier' || index.declarationByOffset.has(token.start)) {
+      continue;
+    }
+
+    const previous = tokens[indexToken - 1];
+    if (previous && (previous.value === '.' || previous.value === '::')) {
+      resolveQualified(index, tokens, indexToken, token);
+      continue;
+    }
+
+    if (isCallStart(tokens, indexToken)) {
+      addReference(
+        index,
+        resolveSimple(index, token.value, token.start, CALLABLE_KINDS),
+        token
+      );
+      continue;
+    }
+
+    if (index.typeContexts.has(token.start)) {
+      addReference(
+        index,
+        resolveSimple(index, token.value, token.start, TYPE_KINDS),
+        token
+      );
+      continue;
+    }
+
+    const field = index.fieldLabelTargets.get(token.start);
+    if (field) {
+      addReference(index, field, token);
+    }
+  }
+
+  index.referenceTokens.sort((left, right) => left.start - right.start);
+}
+
+function referenceAtOffset(index, offset) {
+  const references = index.referenceTokens;
+  let low = 0;
+  let high = references.length - 1;
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    const entry = references[middle];
+    if (offset < entry.start) {
+      high = middle - 1;
+    } else if (offset > entry.end) {
+      low = middle + 1;
+    } else {
+      return entry;
+    }
+  }
+  return undefined;
+}
+
+function resolveAtOffset(index, offset) {
+  const declaration = recordAtOffset(index, offset);
+  if (declaration) {
+    return { record: declaration, role: 'declaration', token: undefined };
+  }
+  const reference = referenceAtOffset(index, offset);
+  if (reference) {
+    return { record: reference.record, role: 'reference', token: reference.token };
+  }
+  return undefined;
+}
+
+function getDefinition(index, offset) {
+  const resolved = resolveAtOffset(index, offset);
+  if (!resolved || resolved.record.ambiguous) {
+    return undefined;
+  }
+  return { record: resolved.record, range: resolved.record.selection.range };
+}
+
+function getReferences(index, offset, includeDeclaration = false) {
+  const resolved = resolveAtOffset(index, offset);
+  if (!resolved || resolved.record.ambiguous) {
+    return { record: undefined, ranges: [] };
+  }
+
+  const ranges = resolved.record.references
+    .slice()
+    .sort((left, right) => left.startOffset - right.startOffset)
+    .map((reference) => reference.range);
+  if (includeDeclaration) {
+    ranges.unshift(resolved.record.selection.range);
+  }
+  return { record: resolved.record, ranges };
+}
+
+function isValidRenameIdentifier(name) {
+  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name);
+}
+
+function getRenameRanges(index, offset, newName) {
+  const resolved = resolveAtOffset(index, offset);
+  if (!resolved) {
+    throw new Error('No local Nirqoba declaration or verified reference was found at this position.');
+  }
+  const record = resolved.record;
+  if (record.kind === 'module') {
+    throw new Error('The module name is tied to the file name and cannot be renamed safely.');
+  }
+  if (record.ambiguous) {
+    throw new Error(`The declaration "${record.name}" is ambiguous in this document.`);
+  }
+  if (!isValidRenameIdentifier(newName)) {
+    throw new Error('The new name must start with a letter or underscore and contain only letters, digits and underscores.');
+  }
+  if (KEYWORDS.has(newName) || findDocumentation(newName)) {
+    throw new Error(`"${newName}" is reserved by the Nirqoba language.`);
+  }
+  if (newName === record.name) {
+    return { record, ranges: [] };
+  }
+
+  const siblings = record.parent ? record.parent.children : index.roots;
+  if (siblings.some((sibling) => sibling !== record && sibling.name === newName && NAVIGABLE_KINDS.has(sibling.kind))) {
+    throw new Error(`The name "${newName}" already exists in this scope.`);
+  }
+
+  if (hasUnsafeOccurrence(index, record)) {
+    throw new Error(`The rename is unsafe because "${record.name}" has unresolved occurrences in the document.`);
+  }
+
+  const ranges = [record.selection.range];
+  for (const reference of record.references) {
+    ranges.push(reference.range);
+  }
+  return { record, ranges };
+}
+
+function hasUnsafeOccurrence(index, record) {
+  const tokens = index.codeTokens;
+  for (let indexToken = 0; indexToken < tokens.length; indexToken += 1) {
+    const token = tokens[indexToken];
+    if (token.type !== 'identifier' || token.value !== record.name) {
+      continue;
+    }
+    if (index.declarationByOffset.has(token.start) || index.referenceByStart.has(token.start)) {
+      continue;
+    }
+
+    const previous = tokens[indexToken - 1];
+    const member = Boolean(previous && (previous.value === '.' || previous.value === '::'));
+
+    if (TYPE_KINDS.has(record.kind) && index.typeContexts.has(token.start) && !member) {
+      return true;
+    }
+    if ((record.kind === 'function' || record.kind === 'method') && isCallStart(tokens, indexToken)) {
+      return true;
+    }
+    if (record.kind === 'method' && member) {
+      return true;
+    }
+    if ((record.kind === 'field' || record.kind === 'variant') && (member || index.fieldLabelTargets.has(token.start))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function prepareRename(index, offset) {
+  const resolved = resolveAtOffset(index, offset);
+  if (!resolved || resolved.record.ambiguous || resolved.record.kind === 'module') {
+    return undefined;
+  }
+  return { record: resolved.record, range: resolved.record.selection.range };
+}
+
+function collectParameterBindings(index) {
+  for (const record of index.records) {
+    if (record.kind !== 'function' && record.kind !== 'method') {
+      continue;
+    }
+
+    const nameIndex = index.codeTokens.findIndex(
+      (token) => token.start === record.selection.startOffset
+    );
+    if (nameIndex === -1) {
+      continue;
+    }
+
+    let openIndex = -1;
+    for (let cursor = nameIndex + 1; cursor < index.codeTokens.length; cursor += 1) {
+      const value = index.codeTokens[cursor].value;
+      if (value === '(') {
+        openIndex = cursor;
+        break;
+      }
+      if (value === '{' || value === ';') {
+        break;
+      }
+    }
+    if (openIndex === -1) {
+      continue;
+    }
+
+    const closeIndex = findClosing(index.codeTokens, openIndex, '(', ')');
+    const segments = splitTopLevel(index.codeTokens, openIndex + 1, closeIndex - 1, ',');
+    for (const segment of segments) {
+      const nameToken = lastIdentifier(segment);
+      if (nameToken) {
+        record.bindings.add(nameToken.value);
+      }
+    }
+  }
+}
+
+function statementEnd(tokens, start) {
+  let depth = 0;
+  for (let index = start; index < tokens.length; index += 1) {
+    const value = tokens[index].value;
+    if (value === ';' && depth <= 0) {
+      return index;
+    }
+    depth = updateNesting(depth, value);
+  }
+  return tokens.length - 1;
+}
+
+function collectLocalBindings(index) {
+  for (let tokenIndex = 0; tokenIndex < index.codeTokens.length; tokenIndex += 1) {
+    const token = index.codeTokens[tokenIndex];
+    if (token.value !== 'let' && token.value !== 'var' && token.value !== 'const') {
+      continue;
+    }
+
+    const endIndex = statementEnd(index.codeTokens, tokenIndex + 1);
+    let equalsIndex = -1;
+    let depth = 0;
+    for (let cursor = tokenIndex + 1; cursor < endIndex; cursor += 1) {
+      const value = index.codeTokens[cursor].value;
+      if (value === '=' && depth === 0) {
+        equalsIndex = cursor;
+        break;
+      }
+      depth = updateNesting(depth, value);
+    }
+
+    const nameEnd = equalsIndex === -1 ? endIndex : equalsIndex;
+    let nameToken;
+    for (let cursor = nameEnd - 1; cursor > tokenIndex; cursor -= 1) {
+      if (index.codeTokens[cursor].type === 'identifier') {
+        nameToken = index.codeTokens[cursor];
+        break;
+      }
+    }
+    if (!nameToken) {
+      continue;
+    }
+
+    const scope = scopeAt(index, token.start);
+    if (scope) {
+      scope.bindings.add(nameToken.value);
+    }
+  }
+}
+
+function recordAtOffset(index, offset) {
+  for (const record of index.records) {
+    if (record.kind === 'impl') {
+      continue;
+    }
+    if (offset >= record.selection.startOffset && offset <= record.selection.endOffset) {
+      return record;
+    }
+  }
+  return undefined;
+}
+
+function scopeAt(index, offset) {
+  let best;
+  const visit = (record) => {
+    if (offset < record.declaration.startOffset || offset > record.declaration.endOffset) {
+      return;
+    }
+    if (SCOPE_KINDS.has(record.kind)) {
+      if (!best || record.declaration.startOffset >= best.declaration.startOffset) {
+        best = record;
+      }
+    }
+    for (const child of record.children) {
+      visit(child);
+    }
+  };
+  for (const root of index.roots) {
+    visit(root);
+  }
+  return best;
+}
+
+function ancestors(record) {
+  const result = [];
+  let current = record.parent;
+  while (current) {
+    result.push(current);
+    current = current.parent;
+  }
+  return result;
+}
+
+function directCandidates(record, name, kinds) {
+  return record.children.filter(
+    (child) => child.name === name && kinds.has(child.kind) && !child.ambiguous
+  );
+}
+
+function resolveSimple(index, name, offset, kinds) {
+  let scope = scopeAt(index, offset);
+
+  while (scope) {
+    if (scope.bindings.has(name)) {
+      return undefined;
+    }
+    const candidates = directCandidates(scope, name, kinds);
+    if (candidates.length === 1) {
+      return candidates[0];
+    }
+    if (candidates.length > 1) {
+      return undefined;
+    }
+    scope = scope.parent;
+  }
+
+  const topLevel = index.roots.filter(
+    (record) => record.name === name && kinds.has(record.kind) && !record.ambiguous
+  );
+  return topLevel.length === 1 ? topLevel[0] : undefined;
+}
+
+module.exports = {
+  TYPE_KINDS,
+  MEMBER_KINDS,
+  CALLABLE_KINDS,
+  SCOPE_KINDS,
+  NAVIGABLE_KINDS,
+  buildSymbolIndex,
+  recordAtOffset,
+  scopeAt,
+  ancestors,
+  childrenOf,
+  resolveSimple,
+  resolveAtOffset,
+  referenceAtOffset,
+  getDefinition,
+  getReferences,
+  getRenameRanges,
+  prepareRename,
+  isValidRenameIdentifier,
+  tokenRange,
+  symbolRange
+};
