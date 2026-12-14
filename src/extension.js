@@ -135,7 +135,7 @@ class NirqobaCompletionProvider {
       : offsetAtPosition(text, position.line, position.character);
     const context = getCompletionContext(text, lineText, position.character, offset);
 
-    return completionEntriesForContext(context).map(toCompletionItem);
+    return completionEntriesForContext(context, text).map(toCompletionItem);
   }
 }
 

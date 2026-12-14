@@ -151,20 +151,106 @@ function getCompletionContext(text, lineText, character, offset = offsetAtPositi
   return { kind: 'all' };
 }
 
-function completionEntriesForContext(context) {
+function uniqueEntries(entries) {
+  const seen = new Set();
+  return entries.filter((entry) => {
+    if (seen.has(entry.label)) {
+      return false;
+    }
+    seen.add(entry.label);
+    return true;
+  });
+}
+
+function localTypeEntries(text) {
+  if (!text) {
+    return [];
+  }
+
+  const entries = [];
+  const visit = (symbols) => {
+    for (const symbol of symbols) {
+      if (['struct', 'class', 'interface', 'enum', 'type'].includes(symbol.kind)) {
+        entries.push({
+          label: symbol.name,
+          kind: 'type',
+          detail: `${symbol.kind} in this document`,
+          documentation: `Local ${symbol.kind} declaration.`,
+          category: 'localType'
+        });
+      }
+      visit(symbol.children);
+    }
+  };
+  visit(parseSymbols(text));
+  return entries;
+}
+
+function importedModuleEntries(text) {
+  if (!text) {
+    return [];
+  }
+
+  const tokens = tokenize(text).filter((token) => token.type !== 'comment');
+  const entries = [];
+
+  for (let index = 0; index < tokens.length; index += 1) {
+    if (tokens[index].value !== 'import') {
+      continue;
+    }
+
+    let cursor = index + 1;
+    let label;
+    if (tokens[cursor] && tokens[cursor].type === 'identifier') {
+      label = tokens[cursor].value;
+      while (tokens[cursor + 1] && tokens[cursor + 1].value === '.') {
+        cursor += 2;
+        if (tokens[cursor] && tokens[cursor].type === 'identifier') {
+          label = tokens[cursor].value;
+        }
+      }
+    } else if (tokens[cursor] && tokens[cursor].type === 'string') {
+      const path = tokens[cursor].value.slice(1, -1);
+      const segment = path.split(/[\\/]/).filter(Boolean).pop();
+      if (segment) {
+        label = segment.replace(/\.[A-Za-z0-9]+$/, '');
+      }
+    }
+
+    if (tokens[cursor + 1] && tokens[cursor + 1].value === 'as' && tokens[cursor + 2]) {
+      label = tokens[cursor + 2].value;
+    }
+
+    if (!label) {
+      continue;
+    }
+
+    entries.push({
+      label,
+      kind: 'builtin',
+      detail: 'module imported in this document',
+      documentation: 'This module is already imported by the current document.',
+      category: 'module'
+    });
+  }
+
+  return entries;
+}
+
+function completionEntriesForContext(context, text) {
   if (context.kind === 'none') {
     return [];
   }
   if (context.kind === 'types') {
-    return entriesByKind('type');
+    return uniqueEntries([...entriesByKind('type'), ...localTypeEntries(text)]);
   }
   if (context.kind === 'modules') {
-    return moduleEntries();
+    return uniqueEntries([...moduleEntries(), ...importedModuleEntries(text)]);
   }
   if (context.kind === 'members') {
-    return context.members;
+    return uniqueEntries(context.members);
   }
-  return completionEntries();
+  return uniqueEntries(completionEntries());
 }
 
 function findDocumentationForLine(lineText, character) {
@@ -192,6 +278,8 @@ module.exports = {
   maskSource,
   completionEntries,
   completionEntriesForContext,
+  localTypeEntries,
+  importedModuleEntries,
   getCompletionContext,
   findDocumentation,
   findDocumentationForLine,
