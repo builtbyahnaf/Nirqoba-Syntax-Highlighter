@@ -315,6 +315,62 @@ test('rename rejects unresolved calls and members', () => {
   assert.throws(() => rename(members, 'next', 'advance', 0, memberIndex), /unsafe/i);
 });
 
+test('impl methods resolve self fields, self methods and static members', () => {
+  const text = [
+    'module impls;',
+    'struct Point { public int x; }',
+    'interface Sized { int function size(); }',
+    'impl Sized for Point {',
+    '    int function size() {',
+    '        self.size();',
+    '        return self.x;',
+    '    }',
+    '}',
+    'class Counter {',
+    '    public static function make() { return Counter { }; }',
+    '    public int function next() { return 1; }',
+    '}',
+    'int function main() {',
+    '    let Counter c = Counter.make();',
+    '    return c.next();',
+    '}'
+  ].join('\n');
+  const index = indexOf(text);
+
+  assert.equal(definition(text, 'size', 1, index).record.parent.kind, 'impl');
+  assert.equal(definition(text, 'x', 1, index).record.kind, 'field');
+  assert.equal(definition(text, 'make', 1, index).record.kind, 'method');
+  assert.equal(definition(text, 'Counter', 3, index).record.kind, 'class');
+  assert.equal(definition(text, 'next', 1, index), undefined);
+});
+
+test('nested generic type uses resolve to one local declaration', () => {
+  const text = [
+    'module generics;',
+    'struct Box<T> { public int value; }',
+    'struct Pair { public Box<Box<int>> nested; }',
+    'int function use(Box<Box<int>> value) { return 0; }'
+  ].join('\n');
+  const index = indexOf(text);
+
+  const box = references(text, 'Box', 0, true, index);
+  assert.equal(box.record.kind, 'struct');
+  assert.equal(box.ranges.length, 5);
+  assert.equal(definition(text, 'Box', 3, index).record, box.record);
+});
+
+test('rename rejects a new name that a local binding shadows at a call site', () => {
+  const text = [
+    'module binding;',
+    'int function target() { return 1; }',
+    'int function main() {',
+    '    let int other = 0;',
+    '    return target();',
+    '}'
+  ].join('\n');
+  assert.throws(() => rename(text, 'target', 'other'), /shadowed/i);
+});
+
 test('same-spelled members in separate types keep separate identities', () => {
   const text = [
     'module separate;',
