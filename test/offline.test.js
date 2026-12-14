@@ -12,7 +12,12 @@ const RUNTIME_FILES = [
   'src/languageService.js',
   'src/parser.js',
   'src/languageData.js',
-  'src/symbolIndex.js'
+  'src/symbolIndex.js',
+  'src/diagnosticCatalog.js',
+  'src/diagnosticShared.js',
+  'src/diagnosticStructural.js',
+  'src/diagnosticSymbols.js',
+  'src/diagnostics.js'
 ];
 
 function read(relativePath) {
@@ -71,7 +76,12 @@ test('all runtime resources exist and are not ignored', () => {
     'src/languageService.js',
     'src/parser.js',
     'src/languageData.js',
-    'src/symbolIndex.js'
+    'src/symbolIndex.js',
+    'src/diagnosticCatalog.js',
+    'src/diagnosticShared.js',
+    'src/diagnosticStructural.js',
+    'src/diagnosticSymbols.js',
+    'src/diagnostics.js'
   ];
 
   for (const file of required) {
