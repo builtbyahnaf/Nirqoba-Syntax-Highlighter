@@ -20,6 +20,10 @@ const FORBIDDEN_MODULES = new Set([
 ]);
 
 const registrations = [];
+const workspaceHandlers = {};
+const diagnosticCalls = [];
+const workspaceDocuments = [];
+let diagnosticCollection;
 
 class Range {
   constructor(startLine, startCharacter, endLine, endCharacter) {
@@ -69,6 +73,21 @@ class Hover {
   }
 }
 
+class Diagnostic {
+  constructor(range, message, severity) {
+    this.range = range;
+    this.message = message;
+    this.severity = severity;
+  }
+}
+
+class DiagnosticRelatedInformation {
+  constructor(location, message) {
+    this.location = location;
+    this.message = message;
+  }
+}
+
 class Location {
   constructor(uri, range) {
     this.uri = uri;
@@ -109,6 +128,13 @@ const CompletionItemKind = {
   Field: 6
 };
 
+const DiagnosticSeverity = {
+  Error: 0,
+  Warning: 1,
+  Information: 2,
+  Hint: 3
+};
+
 const fakeVscode = {
   Range,
   DocumentSymbol,
@@ -119,7 +145,29 @@ const fakeVscode = {
   WorkspaceEdit,
   SymbolKind,
   CompletionItemKind,
+  Diagnostic,
+  DiagnosticRelatedInformation,
+  DiagnosticSeverity,
   languages: {
+    createDiagnosticCollection(name) {
+      const states = new Map();
+      diagnosticCollection = {
+        name,
+        states,
+        set(uri, diagnostics) {
+          states.set(uri, diagnostics);
+          diagnosticCalls.push({ type: 'set', uri, diagnostics });
+        },
+        delete(uri) {
+          states.delete(uri);
+          diagnosticCalls.push({ type: 'delete', uri });
+        },
+        dispose() {
+          diagnosticCalls.push({ type: 'dispose' });
+        }
+      };
+      return diagnosticCollection;
+    },
     registerDocumentSymbolProvider(selector, provider, metadata) {
       registrations.push({ type: 'symbols', selector, provider, metadata });
       return { dispose() {} };
@@ -142,6 +190,25 @@ const fakeVscode = {
     },
     registerRenameProvider(selector, provider) {
       registrations.push({ type: 'rename', selector, provider });
+      return { dispose() {} };
+    }
+  },
+  workspace: {
+    textDocuments: workspaceDocuments,
+    onDidOpenTextDocument(handler) {
+      workspaceHandlers.open = handler;
+      return { dispose() {} };
+    },
+    onDidChangeTextDocument(handler) {
+      workspaceHandlers.change = handler;
+      return { dispose() {} };
+    },
+    onDidSaveTextDocument(handler) {
+      workspaceHandlers.save = handler;
+      return { dispose() {} };
+    },
+    onDidCloseTextDocument(handler) {
+      workspaceHandlers.close = handler;
       return { dispose() {} };
     }
   }
@@ -168,11 +235,11 @@ after(() => {
   Module._load = originalLoad;
 });
 
-function makeDocument(text) {
+function makeDocument(text, options = {}) {
   const lines = text.split(/\r?\n/);
   return {
-    languageId: 'nirqoba',
-    uri: { scheme: 'file', fsPath: 'file:///example.nrqba' },
+    languageId: options.languageId || 'nirqoba',
+    uri: options.uri || { scheme: 'file', fsPath: 'file:///example.nrqba' },
     lineCount: lines.length,
     getText: () => text,
     lineAt(line) {
@@ -189,10 +256,23 @@ function makeDocument(text) {
 }
 
 test('activation registers local providers without network or child processes', () => {
+  const existing = makeDocument('module app;\nstruct Existing {', {
+    uri: { scheme: 'file', fsPath: 'file:///existing.nrqba' }
+  });
+  workspaceDocuments.push(existing);
   const context = { subscriptions: [] };
   extension.activate(context);
+  workspaceDocuments.length = 0;
 
-  assert.equal(context.subscriptions.length, 6);
+  assert.equal(context.subscriptions.length, 11);
+  assert.deepEqual(
+    diagnosticCalls.filter((call) => call.type === 'set').map((call) => call.diagnostics.map((item) => item.code)),
+    [['NRQ1001']]
+  );
+  assert.ok(diagnosticCollection);
+  assert.ok(context.subscriptions.includes(diagnosticCollection));
+  assert.equal(diagnosticCollection.name, 'nirqoba');
+  assert.deepEqual(Object.keys(workspaceHandlers).sort(), ['change', 'close', 'open', 'save']);
   assert.deepEqual(
     registrations.map((entry) => entry.type),
     ['symbols', 'completion', 'hover', 'definition', 'references', 'rename']
@@ -204,6 +284,60 @@ test('activation registers local providers without network or child processes', 
 
   assert.equal(typeof extension.deactivate, 'function');
   extension.deactivate();
+});
+
+test('diagnostics follow open, change, save and close for Nirqoba documents', () => {
+  const uri = { scheme: 'file', fsPath: 'file:///lifecycle.nrqba' };
+  const valid = makeDocument('module app;\nint function main() { return 0; }', { uri });
+  const broken = makeDocument('module app;\nstruct Record {', { uri });
+  const start = diagnosticCalls.length;
+
+  workspaceHandlers.open(valid);
+  assert.equal(diagnosticCalls.length, start + 1);
+  assert.equal(diagnosticCalls.at(-1).type, 'set');
+  assert.deepEqual(diagnosticCalls.at(-1).diagnostics, []);
+
+  workspaceHandlers.change({ document: broken });
+  const changed = diagnosticCalls.at(-1);
+  assert.equal(changed.type, 'set');
+  assert.equal(changed.uri, uri);
+  assert.deepEqual(changed.diagnostics.map((diagnostic) => diagnostic.code), ['NRQ1001']);
+  assert.equal(changed.diagnostics[0].source, 'Nirqoba');
+  assert.equal(changed.diagnostics[0].severity, DiagnosticSeverity.Error);
+  assert.deepEqual(changed.diagnostics[0].range.start, { line: 1, character: 14 });
+
+  workspaceHandlers.save(broken);
+  assert.equal(diagnosticCalls.at(-1).type, 'set');
+  assert.deepEqual(diagnosticCalls.at(-1).diagnostics.map((diagnostic) => diagnostic.code), ['NRQ1001']);
+
+  workspaceHandlers.close(broken);
+  assert.equal(diagnosticCalls.at(-1).type, 'delete');
+  assert.equal(diagnosticCalls.at(-1).uri, uri);
+  assert.ok(!diagnosticCollection.states.has(uri));
+});
+
+test('diagnostics ignore non-Nirqoba documents and carry related locations', () => {
+  const otherUri = { scheme: 'file', fsPath: 'file:///notes.txt' };
+  const other = makeDocument('module app;\nstruct Record {', { languageId: 'plaintext', uri: otherUri });
+  const before = diagnosticCalls.length;
+
+  workspaceHandlers.open(other);
+  workspaceHandlers.change({ document: other });
+  workspaceHandlers.save(other);
+  workspaceHandlers.close(other);
+  assert.equal(diagnosticCalls.length, before);
+
+  const uri = { scheme: 'file', fsPath: 'file:///related.nrqba' };
+  const duplicate = makeDocument(
+    'module app;\nint function dup() { return 1; }\nint function dup() { return 2; }',
+    { uri }
+  );
+  workspaceHandlers.open(duplicate);
+  const diagnostic = diagnosticCalls.at(-1).diagnostics[0];
+  assert.equal(diagnostic.code, 'NRQ2001');
+  assert.equal(diagnostic.relatedInformation.length, 1);
+  assert.equal(diagnostic.relatedInformation[0].message, 'First declaration is here.');
+  assert.deepEqual(diagnostic.relatedInformation[0].location.range.start, { line: 1, character: 13 });
 });
 
 test('document symbol provider returns an outline from a real fixture', () => {
