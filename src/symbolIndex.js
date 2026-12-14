@@ -286,6 +286,19 @@ function markParameterTypes(tokens, starts, openIndex, closeIndex, singleAsType 
   }
 }
 
+function isImportAlias(tokens, index) {
+  for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+    const value = tokens[cursor].value;
+    if (value === 'import') {
+      return true;
+    }
+    if (value === ';' || value === '{' || value === '}') {
+      return false;
+    }
+  }
+  return false;
+}
+
 function collectTypeContexts(index) {
   const tokens = index.codeTokens;
   const starts = new Set();
@@ -396,7 +409,7 @@ function collectTypeContexts(index) {
   for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index];
 
-    if (token.value === 'as' || token.value === '->') {
+    if ((token.value === 'as' && !isImportAlias(tokens, index)) || token.value === '->') {
       markTypePath(tokens, starts, index + 1);
     } else if (token.value === 'sizeof' && tokens[index + 1] && tokens[index + 1].value === '(') {
       const closeIndex = findClosing(tokens, index + 1, '(', ')');
