@@ -479,6 +479,16 @@ test('delimiters in documentation comments are ignored', () => {
   assert.deepEqual(analyze(text), []);
 });
 
+test('multiple unclosed openers keep the outer opener as related information', () => {
+  const text = source(['module app;', 'int function main() {', '    let int values = [']);
+  const diagnostics = analyze(text);
+  assert.deepEqual(diagnostics.map((diagnostic) => diagnostic.code), ['NRQ1001']);
+  assert.equal(diagnostics[0].range.start.line, 2);
+  assert.equal(diagnostics[0].range.start.character, 21);
+  assert.equal(diagnostics[0].relatedInformation.length, 1);
+  assert.equal(diagnostics[0].relatedInformation[0].range.start.line, 1);
+});
+
 test('delimiter helper is usable independently from the full analysis', () => {
   const index = buildSymbolIndex(source(['module app;', 'let int x = [1;']));
   const diagnostics = diagnoseDelimiters(index);
