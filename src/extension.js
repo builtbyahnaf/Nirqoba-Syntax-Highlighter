@@ -16,6 +16,13 @@ const {
   getRenameRanges,
   prepareRename
 } = require('./symbolIndex');
+const { analyze } = require('./diagnostics');
+
+const DIAGNOSTIC_SEVERITY = {
+  error: vscode.DiagnosticSeverity.Error,
+  warning: vscode.DiagnosticSeverity.Warning,
+  information: vscode.DiagnosticSeverity.Information
+};
 
 const SYMBOL_KINDS = {
   module: vscode.SymbolKind.Module,
@@ -38,6 +45,45 @@ function toRange(range) {
     range.end.line,
     range.end.character
   );
+}
+
+function isNirqobaDocument(document) {
+  return Boolean(document && document.languageId === 'nirqoba');
+}
+
+function toDiagnostic(document, diagnostic) {
+  const result = new vscode.Diagnostic(
+    toRange(diagnostic.range),
+    diagnostic.message,
+    DIAGNOSTIC_SEVERITY[diagnostic.severity]
+  );
+  result.code = diagnostic.code;
+  result.source = 'Nirqoba';
+
+  if (diagnostic.relatedInformation.length > 0) {
+    result.relatedInformation = diagnostic.relatedInformation.map(
+      (info) => new vscode.DiagnosticRelatedInformation(
+        new vscode.Location(document.uri, toRange(info.range)),
+        info.message
+      )
+    );
+  }
+
+  return result;
+}
+
+function refreshDiagnostics(collection, document) {
+  if (!isNirqobaDocument(document)) {
+    return;
+  }
+  const diagnostics = analyze(document.getText(), { documentId: documentId(document) });
+  collection.set(document.uri, diagnostics.map((diagnostic) => toDiagnostic(document, diagnostic)));
+}
+
+function clearDiagnostics(collection, document) {
+  if (isNirqobaDocument(document)) {
+    collection.delete(document.uri);
+  }
 }
 
 function documentId(document) {
@@ -229,8 +275,15 @@ class NirqobaHoverProvider {
 
 function activate(context) {
   const selector = { language: 'nirqoba' };
+  const collection = vscode.languages.createDiagnosticCollection('nirqoba');
 
   context.subscriptions.push(
+    collection,
+    vscode.workspace.onDidOpenTextDocument((document) => refreshDiagnostics(collection, document)),
+    vscode.workspace.onDidChangeTextDocument((event) => refreshDiagnostics(collection, event.document)),
+    vscode.workspace.onDidSaveTextDocument((document) => refreshDiagnostics(collection, document)),
+    vscode.workspace.onDidCloseTextDocument((document) => clearDiagnostics(collection, document)),
+
     vscode.languages.registerDocumentSymbolProvider(
       selector,
       new NirqobaDocumentSymbolProvider(),
@@ -257,6 +310,10 @@ function activate(context) {
       new NirqobaRenameProvider()
     )
   );
+
+  for (const document of vscode.workspace.textDocuments || []) {
+    refreshDiagnostics(collection, document);
+  }
 }
 
 function deactivate() {}
