@@ -468,6 +468,17 @@ test('nested generic type aliases do not produce structural diagnostics', () => 
   assert.deepEqual(analyze(text), []);
 });
 
+test('delimiters in documentation comments are ignored', () => {
+  const text = source([
+    '/**',
+    ' * { [ ( these belong to the comment',
+    ' * } ] )',
+    ' */',
+    'module app;'
+  ]);
+  assert.deepEqual(analyze(text), []);
+});
+
 test('delimiter helper is usable independently from the full analysis', () => {
   const index = buildSymbolIndex(source(['module app;', 'let int x = [1;']));
   const diagnostics = diagnoseDelimiters(index);
