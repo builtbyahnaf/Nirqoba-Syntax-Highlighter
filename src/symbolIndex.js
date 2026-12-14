@@ -259,11 +259,17 @@ function markIdentifiers(tokens, starts, startIndex, endIndex) {
   }
 }
 
-function markParameterTypes(tokens, starts, openIndex, closeIndex) {
+function markParameterTypes(tokens, starts, openIndex, closeIndex, singleAsType = false) {
   const segments = splitTopLevel(tokens, openIndex + 1, closeIndex - 1, ',');
   for (const segment of segments) {
     const identifiers = segment.filter((token) => token.type === 'identifier');
-    if (identifiers.length < 2) {
+    if (identifiers.length === 0) {
+      continue;
+    }
+    if (identifiers.length === 1) {
+      if (singleAsType) {
+        starts.add(identifiers[0].start);
+      }
       continue;
     }
     const nameToken = identifiers[identifiers.length - 1];
@@ -353,7 +359,7 @@ function collectTypeContexts(index) {
       let openIndex = nameIndex + 1;
       if (tokens[openIndex] && tokens[openIndex].value === '(') {
         const closeIndex = findClosing(tokens, openIndex, '(', ')');
-        markParameterTypes(tokens, starts, openIndex, closeIndex);
+        markParameterTypes(tokens, starts, openIndex, closeIndex, true);
       }
     } else if (record.kind === 'impl') {
       let forIndex = -1;
@@ -525,7 +531,13 @@ function implTargetRecord(index, impl) {
   if (!identifiers || identifiers.length === 0) {
     return undefined;
   }
-  return resolveSimple(index, identifiers[identifiers.length - 1], impl.declaration.startOffset, TYPE_KINDS);
+  return resolveSimple(
+    index,
+    identifiers[identifiers.length - 1],
+    impl.declaration.startOffset,
+    TYPE_KINDS,
+    { ignoreBindings: true }
+  );
 }
 
 function selfContainer(index, offset) {
@@ -579,7 +591,7 @@ function resolveQualified(index, tokens, tokenIndex, token) {
   }
 
   const receiverKinds = new Set([...TYPE_KINDS, 'module']);
-  const receiverRecord = resolveSimple(index, receiver.value, receiver.start, receiverKinds);
+  const receiverRecord = resolveSimple(index, receiver.value, receiver.start, receiverKinds, { ignoreBindings: true });
   if (!receiverRecord) {
     return;
   }
@@ -643,7 +655,7 @@ function collectLiteralFields(index) {
     if (index.declarationByOffset.has(token.start)) {
       continue;
     }
-    const type = resolveSimple(index, token.value, token.start, TYPE_KINDS);
+    const type = resolveSimple(index, token.value, token.start, TYPE_KINDS, { ignoreBindings: true });
     if (!type) {
       continue;
     }
@@ -705,7 +717,7 @@ function collectReferences(index) {
     if (index.typeContexts.has(token.start)) {
       addReference(
         index,
-        resolveSimple(index, token.value, token.start, TYPE_KINDS),
+        resolveSimple(index, token.value, token.start, TYPE_KINDS, { ignoreBindings: true }),
         token
       );
       continue;
@@ -808,6 +820,9 @@ function getRenameRanges(index, offset, newName) {
   if (hasUnsafeOccurrence(index, record)) {
     throw new Error(`The rename is unsafe because "${record.name}" has unresolved occurrences in the document.`);
   }
+  if (hasBindingConflict(index, record, newName)) {
+    throw new Error(`The name "${newName}" is shadowed by a local binding at a reference.`);
+  }
 
   const ranges = [record.selection.range];
   for (const reference of record.references) {
@@ -830,7 +845,7 @@ function hasUnsafeOccurrence(index, record) {
     const previous = tokens[indexToken - 1];
     const member = Boolean(previous && (previous.value === '.' || previous.value === '::'));
 
-    if (TYPE_KINDS.has(record.kind) && index.typeContexts.has(token.start) && !member) {
+    if (TYPE_KINDS.has(record.kind) && (index.typeContexts.has(token.start) || member)) {
       return true;
     }
     if ((record.kind === 'function' || record.kind === 'method') && isCallStart(tokens, indexToken)) {
@@ -841,6 +856,22 @@ function hasUnsafeOccurrence(index, record) {
     }
     if ((record.kind === 'field' || record.kind === 'variant') && (member || index.fieldLabelTargets.has(token.start))) {
       return true;
+    }
+  }
+  return false;
+}
+
+function hasBindingConflict(index, record, newName) {
+  if (record.kind !== 'function' && record.kind !== 'method') {
+    return false;
+  }
+  for (const reference of record.references) {
+    let scope = scopeAt(index, reference.startOffset);
+    while (scope) {
+      if (scope.bindings.has(newName)) {
+        return true;
+      }
+      scope = scope.parent;
     }
   }
   return false;
@@ -992,11 +1023,11 @@ function directCandidates(record, name, kinds) {
   );
 }
 
-function resolveSimple(index, name, offset, kinds) {
+function resolveSimple(index, name, offset, kinds, options = {}) {
   let scope = scopeAt(index, offset);
 
   while (scope) {
-    if (scope.bindings.has(name)) {
+    if (!options.ignoreBindings && scope.bindings.has(name)) {
       return undefined;
     }
     const candidates = directCandidates(scope, name, kinds);
