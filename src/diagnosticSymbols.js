@@ -8,11 +8,11 @@ const {
   CALLABLE_KINDS,
   rangeOfToken,
   makeDiagnostic,
-  related
+  related,
+  isAngleCloseRun
 } = require('./diagnosticShared');
 
-function diagnoseDuplicates(index) {
-  const diagnostics = [];
+function buildDuplicateGroups(index) {
   const groups = new Map();
 
   for (const record of index.records) {
@@ -27,6 +27,13 @@ function diagnoseDuplicates(index) {
       groups.set(key, [record]);
     }
   }
+
+  return groups;
+}
+
+function diagnoseDuplicates(index) {
+  const diagnostics = [];
+  const groups = index.duplicateGroups || buildDuplicateGroups(index);
 
   for (const group of groups.values()) {
     if (group.length < 2) {
@@ -54,7 +61,7 @@ function findHeaderEnd(index, start) {
     const value = index.codeTokens[cursor].value;
     if (value === '<') {
       angleDepth += 1;
-    } else if (/^>+$/.test(value)) {
+    } else if (isAngleCloseRun(value)) {
       angleDepth -= value.length;
       if (angleDepth < 0) {
         angleDepth = 0;
@@ -85,7 +92,7 @@ function diagnoseImpls(index) {
       const value = index.codeTokens[scan].value;
       if (value === '<') {
         angleDepth += 1;
-      } else if (/^>+$/.test(value)) {
+      } else if (isAngleCloseRun(value)) {
         angleDepth -= value.length;
       } else if (value === 'for' && angleDepth <= 0) {
         forIndex = scan;
@@ -112,7 +119,7 @@ function diagnoseImpls(index) {
         const value = index.codeTokens[scan].value;
         if (value === '<') {
           depth += 1;
-        } else if (/^>+$/.test(value)) {
+        } else if (isAngleCloseRun(value)) {
           depth -= value.length;
           if (depth <= 0) {
             interfaceStart = scan + 1;
@@ -122,11 +129,16 @@ function diagnoseImpls(index) {
       }
     }
 
-    const interfaceTokens = index.codeTokens.slice(interfaceStart, forIndex);
-    const targetTokens = index.codeTokens.slice(forIndex + 1, end);
-    const hasIdentifier = (tokens) => tokens.some((token) => token.type === 'identifier');
+    const hasIdentifier = (start, limit) => {
+      for (let scan = start; scan < limit; scan += 1) {
+        if (index.codeTokens[scan].type === 'identifier') {
+          return true;
+        }
+      }
+      return false;
+    };
 
-    if (!interfaceTokens.some((token) => token.type === 'identifier')) {
+    if (!hasIdentifier(interfaceStart, forIndex)) {
       diagnostics.push(
         makeDiagnostic(
           'NRQ2002',
@@ -137,7 +149,7 @@ function diagnoseImpls(index) {
       continue;
     }
 
-    if (!hasIdentifier(targetTokens)) {
+    if (!hasIdentifier(forIndex + 1, end)) {
       diagnostics.push(
         makeDiagnostic(
           'NRQ2002',
@@ -184,7 +196,7 @@ function diagnoseTypeAliases(index) {
       }
       if (value === '(' || value === '[' || value === '{' || value === '<') {
         depth += 1;
-      } else if (value === ')' || value === ']' || value === '}' || /^>+$/.test(value)) {
+      } else if (value === ')' || value === ']' || value === '}' || isAngleCloseRun(value)) {
         depth = Math.max(0, depth - 1);
       }
     }
@@ -203,9 +215,8 @@ function diagnoseTypeAliases(index) {
   return diagnostics;
 }
 
-function selfIsInMethod(index, offset) {
+function selfScopeIsInMethod(scope) {
   let inCallable = false;
-  let scope = scopeAt(index, offset);
 
   while (scope) {
     if (CALLABLE_KINDS.has(scope.kind)) {
@@ -228,11 +239,11 @@ function diagnoseSelf(index) {
     if (token.value !== 'self') {
       continue;
     }
-    if (selfIsInMethod(index, token.start)) {
+    const scope = scopeAt(index, token.start);
+    if (selfScopeIsInMethod(scope)) {
       continue;
     }
 
-    const scope = scopeAt(index, token.start);
     const key = scope ? scope.id : 'root';
     if (reportedScopes.has(key)) {
       continue;

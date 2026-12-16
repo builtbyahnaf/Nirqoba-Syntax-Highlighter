@@ -36,6 +36,18 @@ function related(message, range) {
   return { message, range };
 }
 
+function isAngleCloseRun(value) {
+  if (value.length === 0) {
+    return false;
+  }
+  for (let index = 0; index < value.length; index += 1) {
+    if (value.charCodeAt(index) !== 62) {
+      return false;
+    }
+  }
+  return true;
+}
+
 module.exports = {
   DECLARATION_KEYWORDS,
   NAVIGABLE_KINDS,
@@ -45,5 +57,6 @@ module.exports = {
   CALLABLE_KINDS,
   rangeOfToken,
   makeDiagnostic,
-  related
+  related,
+  isAngleCloseRun
 };

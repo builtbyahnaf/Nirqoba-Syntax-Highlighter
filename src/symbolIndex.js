@@ -217,6 +217,7 @@ function buildSymbolIndex(text, options = {}) {
     childrenByName,
     rootsByName,
     selectionRecords,
+    duplicateGroups: groups,
     scopeSegments: buildScopeSegments(records)
   };
 

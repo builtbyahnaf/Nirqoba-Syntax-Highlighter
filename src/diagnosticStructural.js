@@ -6,13 +6,18 @@ const {
   CLOSER_FOR,
   rangeOfToken,
   makeDiagnostic,
-  related
+  related,
+  isAngleCloseRun
 } = require('./diagnosticShared');
+
+const GENERIC_DECLARATION_KINDS = new Set([
+  'function', 'method', 'struct', 'class', 'interface', 'enum', 'type', 'impl'
+]);
 
 function findStackMatch(stack, closer) {
   const opener = OPENER_FOR[closer];
   for (let index = stack.length - 1; index >= 0; index -= 1) {
-    if (stack[index].token.value === opener) {
+    if (stack[index].value === opener) {
       return index;
     }
   }
@@ -58,7 +63,7 @@ function hasUnclosedGenericBefore(index, openToken) {
     if (DECLARATION_KEYWORDS.has(value) || value === 'impl') {
       return unmatchedOpen;
     }
-    if (/^>+$/.test(value)) {
+    if (isAngleCloseRun(value)) {
       depth += value.length;
     } else if (value === '<') {
       if (depth === 0) {
@@ -83,7 +88,7 @@ function diagnoseDelimiters(index) {
     }
 
     if (CLOSER_FOR[token.value]) {
-      stack.push({ token, position: token.start });
+      stack.push(token);
       continue;
     }
 
@@ -108,14 +113,14 @@ function diagnoseDelimiters(index) {
     }
 
     const top = stack[stack.length - 1];
-    if (CLOSER_FOR[top.token.value] === token.value) {
+    if (CLOSER_FOR[top.value] === token.value) {
       stack.pop();
       continue;
     }
 
-    const message = `Closing '${token.value}' does not match the innermost '${top.token.value}'.`;
+    const message = `Closing '${token.value}' does not match the innermost '${top.value}'.`;
     const relatedInformation = [
-      related(`This '${top.token.value}' is still open.`, rangeOfToken(top.token))
+      related(`This '${top.value}' is still open.`, rangeOfToken(top))
     ];
     mismatchReported = true;
     diagnostics.push(makeDiagnostic('NRQ1003', rangeOfToken(token), message, relatedInformation));
@@ -127,7 +132,7 @@ function diagnoseDelimiters(index) {
     }
 
     for (let cursor = stack.length - 1; cursor > match; cursor -= 1) {
-      const closer = CLOSER_FOR[stack[cursor].token.value];
+      const closer = CLOSER_FOR[stack[cursor].value];
       recoveredClosers.set(closer, (recoveredClosers.get(closer) || 0) + 1);
     }
     stack.length = match;
@@ -136,17 +141,17 @@ function diagnoseDelimiters(index) {
   if (stack.length > 0 && !mismatchReported) {
     const deepest = stack[stack.length - 1];
     if (
-      !hasMalformedDeclarationBefore(index, deepest.token) &&
-      !hasUnclosedGenericBefore(index, deepest.token)
+      !hasMalformedDeclarationBefore(index, deepest) &&
+      !hasUnclosedGenericBefore(index, deepest)
     ) {
       const relatedInformation = stack.slice(0, -1).map((entry) =>
-        related(`This '${entry.token.value}' is also unclosed.`, rangeOfToken(entry.token))
+        related(`This '${entry.value}' is also unclosed.`, rangeOfToken(entry))
       );
       diagnostics.push(
         makeDiagnostic(
           'NRQ1001',
-          rangeOfToken(deepest.token),
-          `Unclosed '${deepest.token.value}'.`,
+          rangeOfToken(deepest),
+          `Unclosed '${deepest.value}'.`,
           relatedInformation
         )
       );
@@ -233,9 +238,7 @@ function diagnoseGenerics(index) {
   const diagnostics = [];
 
   for (const record of index.records) {
-    if (
-      !['function', 'method', 'struct', 'class', 'interface', 'enum', 'type', 'impl'].includes(record.kind)
-    ) {
+    if (!GENERIC_DECLARATION_KINDS.has(record.kind)) {
       continue;
     }
 
@@ -258,7 +261,7 @@ function diagnoseGenerics(index) {
       const value = index.codeTokens[cursor].value;
       if (value === '<') {
         depth += 1;
-      } else if (/^>+$/.test(value)) {
+      } else if (isAngleCloseRun(value)) {
         depth -= value.length;
         if (depth <= 0) {
           closed = true;

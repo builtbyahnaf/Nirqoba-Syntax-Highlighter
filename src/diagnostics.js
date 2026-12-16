@@ -19,14 +19,7 @@ const {
 
 function diagnosticKey(diagnostic) {
   const { start, end } = diagnostic.range;
-  return [
-    diagnostic.code,
-    start.line,
-    start.character,
-    end.line,
-    end.character,
-    diagnostic.message
-  ].join('|');
+  return `${diagnostic.code}|${start.line}|${start.character}|${end.line}|${end.character}|${diagnostic.message}`;
 }
 
 function deduplicate(diagnostics) {
@@ -54,17 +47,21 @@ function deduplicate(diagnostics) {
   return unique;
 }
 
-function analyze(text, options = {}) {
-  const index = buildSymbolIndex(text, { documentId: options.documentId });
+function diagnoseIndex(index) {
   return deduplicate([
     ...diagnoseStructural(index),
     ...diagnoseSymbols(index)
   ]);
 }
 
+function analyze(text, options = {}) {
+  return diagnoseIndex(buildSymbolIndex(text, { documentId: options.documentId }));
+}
+
 module.exports = {
   CATALOG,
   analyze,
+  diagnoseIndex,
   diagnoseStructural,
   diagnoseDelimiters,
   diagnoseLiterals,
