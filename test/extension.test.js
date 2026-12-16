@@ -645,6 +645,57 @@ test('rapid edits invalidate cached analysis and never serve stale results', () 
   );
 });
 
+test('cached completion and outline reuse the current document analysis', () => {
+  const uri = { scheme: 'file', fsPath: 'file:///cached-completion.nrqba' };
+  const text = [
+    'module completion_cache;',
+    'import list;',
+    'import "lib/std/math" as math_lib;',
+    'struct Point { public int x; }',
+    'class Counter { private int count; public int function next() { return self.count; } }',
+    'int function main() {',
+    '    let ',
+    '}'
+  ].join('\n');
+  const document = makeVersionedDocument(text, { uri });
+  const completionProvider = registrations.find((entry) => entry.type === 'completion').provider;
+  const symbolProvider = registrations.find((entry) => entry.type === 'symbols').provider;
+
+  workspaceHandlers.open(document);
+  const cached = getDocumentAnalysis(document);
+
+  const types = completionProvider.provideCompletionItems(document, { line: 6, character: 8 });
+  const typeLabels = types.map((item) => item.label);
+  assert.ok(typeLabels.includes('Point'));
+  assert.ok(typeLabels.includes('Counter'));
+  assert.ok(typeLabels.includes('int'));
+  assert.equal(getDocumentAnalysis(document), cached);
+
+  const imports = completionProvider.provideCompletionItems(document, { line: 1, character: 7 });
+  const importLabels = imports.map((item) => item.label);
+  assert.ok(importLabels.includes('memory'));
+  assert.ok(importLabels.includes('list'));
+  assert.ok(importLabels.includes('math_lib'));
+  assert.equal(getDocumentAnalysis(document), cached);
+
+  const selfLine = text.split('\n')[4];
+  const selfCharacter = selfLine.indexOf('self.') + 'self.'.length;
+  const members = completionProvider.provideCompletionItems(document, {
+    line: 4,
+    character: selfCharacter
+  });
+  const memberLabels = members.map((item) => item.label);
+  assert.ok(memberLabels.includes('count'));
+  assert.ok(memberLabels.includes('next'));
+  assert.equal(getDocumentAnalysis(document), cached);
+
+  const symbols = symbolProvider.provideDocumentSymbols(document);
+  const names = symbols.map((symbol) => symbol.name);
+  assert.ok(names.includes('Point'));
+  assert.ok(names.includes('Counter'));
+  assert.equal(getDocumentAnalysis(document), cached);
+});
+
 test('closed documents release their cache state and reopen fresh', () => {
   const uri = { scheme: 'file', fsPath: 'file:///closed-cache.nrqba' };
   const document = makeVersionedDocument(
