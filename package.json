@@ -55,7 +55,7 @@
     ]
   },
   "scripts": {
-    "test": "node --test test/manifest.test.js test/language-config.test.js test/grammar.test.js test/scopes.test.js test/snippets.test.js test/languageService.test.js test/parser.test.js test/symbolIndex.test.js test/diagnostics.test.js test/extension.test.js test/documentState.test.js test/offline.test.js test/differential.test.js",
+    "test": "node --test test/manifest.test.js test/language-config.test.js test/grammar.test.js test/scopes.test.js test/snippets.test.js test/languageService.test.js test/parser.test.js test/symbolIndex.test.js test/diagnostics.test.js test/extension.test.js test/documentState.test.js test/offline.test.js test/differential.test.js test/optimization.test.js",
     "vscode:prepublish": "npm test",
     "package": "vsce package --no-dependencies --allow-missing-repository"
   },
