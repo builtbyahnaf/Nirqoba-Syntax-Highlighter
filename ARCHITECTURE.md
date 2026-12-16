@@ -208,24 +208,68 @@ The parser itself only keeps the outline useful while the user types; it does no
 
 The suite covers tokenizer offsets, masking, hierarchy, exact ranges, multiline declarations, generics, nested declarations, comments and strings, malformed input, deep nesting, large files, completion contexts, `self.` and local-type completion, hover content, definition for every declaration family, references before and after declarations, shadowing, duplicates, qualified names, rename safety, diagnostic ranges, delimiter recovery, duplicate scopes, unresolved-reference quietness, diagnostic lifecycle and offline boundaries.
 
-The final suite has 135 passing tests. The v0.4.0 suite had 97; all 97 remain and none were weakened. The v0.3.0 suite had 75; all 75 also remain.
+The final suite has **154 passing tests**. All 135 v0.5.0 tests remain and none were weakened or skipped; 19 tests were added for exact v0.5.0 differential output, cache identity/versioning and close cleanup, rapid edits, cached completion/outline reuse, tokenizer edges, scope/record lookup parity and shared-index diagnostic paths. `test/offline.test.js` also audits `src/documentState.js` and the new benchmark scripts.
 
-Benchmark input for parsing is the existing 3,002-line, 55,774-byte, 401-top-level-symbol source. Five local runs produced parse averages of 5.33, 5.19, 4.11, 4.20 and 3.59 ms, with a median of 4.20 ms. Version 0.3.0 recorded 3.25 ms in its earlier run. No parser speedup is claimed: the added index work is separate from parsing.
+### Benchmark methodology
 
-The navigation benchmark adds real call sites: 3,201 lines, 61,943 bytes, 801 records and 199 verified references. Five local runs gave medians of 4.50 ms for parsing, 10.46 ms for index construction, 0.002 ms for a definition lookup on a built index, 0.008 ms for a references lookup, 0.240 ms for rename validation and 10.10 ms for a full definition operation that builds one index. The first measured index implementation took 90.64 ms; reusing token offsets and scanning modifiers backwards reduced it to about 10 ms on the same input. There is no implicit cache: each extension operation builds one index.
+Measurements were taken on Windows 10.0.26300 x64 (12 logical CPUs, 12th Gen Intel Core i5-1235U, 16 GB RAM) with Node v24.22.1 (V8 13.6.233.17-node.58) and npm 11.19.1. The machine was shared and had background CPU load, so the comparison is paired: the same `scripts/performance-benchmark.js` runs on a clean v0.5.0 copy at commit `e6dab4e` and on the optimized tree. Each reported number is the median of 5 rounds; each round is an average over 5-20 iterations after two warm-up runs. The baseline was reproduced on this machine before using the numbers. No fastest run was selected.
 
-The diagnostic benchmark uses reproducible generated fixtures for small, medium, large, deeply nested, malformed and declaration-heavy input. Five local runs produced these medians of the per-run averages, in milliseconds:
+Generated workloads are small (181 lines), medium (3,601 lines), large (18,001 lines), deeply nested (`((((...))))`, 4 lines), malformed (201 lines, 81 diagnostics), and declaration-heavy (1,002 lines). Parse includes tokenization; index includes parsing. Definition, references and rename use one prebuilt index. Structural and symbol diagnostics run on one prebuilt index; full analysis builds one index and runs both diagnostic families. Completion context is context detection only; completion entries also build the list. Hover is a bundled documentation lookup on a fixed line.
 
-| Case | Lines | Bytes | Tokens | Records | Diagnostics | Tokenize | Parse | Index | Structural | Symbol | Full |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Small | 181 | 3,893 | 806 | 41 | 0 | 0.34 | 0.36 | 0.52 | 0.07 | 0.05 | 0.35 |
-| Medium | 3,601 | 79,633 | 16,196 | 801 | 0 | 2.81 | 4.27 | 12.29 | 0.30 | 0.20 | 12.01 |
-| Large | 18,001 | 400,433 | 80,996 | 4,001 | 0 | 9.68 | 19.27 | 272.36 | 4.13 | 2.52 | 319.29 |
-| Deep | 4 | 1,251 | 1,213 | 2 | 0 | 1.77 | 0.79 | 0.51 | 0.05 | 0.01 | 0.59 |
-| Malformed | 201 | 4,863 | 843 | 121 | 81 | 0.18 | 0.45 | 2.20 | 0.11 | 0.07 | 1.94 |
-| Declarations | 1,002 | 43,044 | 10,803 | 1,601 | 0 | 1.47 | 3.87 | 29.05 | 0.59 | 0.59 | 28.23 |
+The original v0.5.0 release recorded index/full medians of 0.52/0.35 ms (small), 12.29/12.01 ms (medium), 272.36/319.29 ms (large), 0.51/0.59 ms (deep), 2.20/1.94 ms (malformed) and 29.05/28.23 ms (declarations). The clean paired reproduction below is the comparison baseline; later unpaired runs on the noisy machine varied by hundreds of milliseconds on the large case and were not used.
 
-Parse includes tokenization; index includes parsing. Structural and symbol diagnostics run against one prebuilt index. Full analysis builds one index and runs both diagnostic families, so the full column is not a simple addition of the adjacent columns. The medium diagnostic workload is larger than the v0.4 navigation workload, so the 12.01 ms full diagnostic median is not a speed comparison. No diagnostic speedup is claimed without an equivalent workload.
+### Index and full diagnostics: paired medians
+
+| Workload | Lines | Index v0.5.0 | Index v0.6.0 | Full v0.5.0 | Full v0.6.0 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Small | 181 | 0.34 ms | 0.16 ms | 0.37 ms | 0.27 ms |
+| Medium | 3,601 | 11.36 ms | 4.79 ms | 11.82 ms | 5.04 ms |
+| Large | 18,001 | 260.97 ms | 30.19 ms | 248.49 ms | 37.55 ms |
+| Deep | 4 | 0.36 ms | 0.24 ms | 0.28 ms | 0.19 ms |
+| Malformed | 201 | 1.45 ms | 0.54 ms | 1.57 ms | 0.87 ms |
+| Declarations | 1,002 | 19.25 ms | 6.13 ms | 23.43 ms | 5.90 ms |
+
+### Large document: paired stages
+
+| Stage | v0.5.0 | v0.6.0 |
+| --- | ---: | ---: |
+| Tokenize | 10.32 ms | 5.56 ms |
+| Parse (includes tokenize) | 18.74 ms | 11.76 ms |
+| Symbol index | 260.97 ms | 30.19 ms |
+| Definition lookup | 0.000 ms | 0.000 ms |
+| References lookup | 0.036 ms | 0.017 ms |
+| Rename validation | 6.375 ms | 0.792 ms |
+| Structural diagnostics | 2.33 ms | 2.36 ms |
+| Symbol diagnostics | 1.13 ms | 0.62 ms |
+| Full diagnostics | 248.49 ms | 37.55 ms |
+| Completion context | 0.000 ms | 0.000 ms |
+| Completion entries | 20.47 ms | 12.40 ms |
+| Hover lookup | 0.001 ms | 0.001 ms |
+
+Structural diagnostics are effectively flat (2.33 ms to 2.36 ms, within noise); no structural-diagnostic speedup is claimed. Other improvements on the medium workload include tokenize 1.76 to 1.02 ms, parse 3.01 to 2.00 ms, rename validation 0.216 to 0.057 ms and completion entries 3.02 to 1.95 ms. Definition, hover and completion context are below 0.001 ms at these sizes and are reported as measured.
+
+### Cached provider sequence
+
+`scripts/cache-benchmark.js` measures a provider sequence with medians of 3 rounds on medium (1,801 lines) and large (9,001 lines) generated documents. The uncached sequence runs one diagnostics pass, five definition calls that rebuild the index each time, and text-based completion. The cached sequence runs one diagnostics pass on a fresh fake document, then five definition calls and completion through `src/documentState.js`. Cached steady runs the five cached definitions and indexed completion on an already-cached document. The v0.5.0 tree has no cached path, so only its uncached columns apply.
+
+| Metric | Medium v0.5.0 | Medium v0.6.0 | Large v0.5.0 | Large v0.6.0 |
+| --- | ---: | ---: | ---: | ---: |
+| Diagnostics | 6.21 ms | 2.74 ms | 120.85 ms | 15.86 ms |
+| Uncached navigation (5x) | 27.51 ms | 13.82 ms | 585.95 ms | 80.06 ms |
+| Text completion | 1.75 ms | 0.80 ms | 11.46 ms | 7.52 ms |
+| Indexed navigation (5x) | 0.007 ms | 0.000 ms | 0.029 ms | 0.001 ms |
+| Indexed completion | 0.00 ms | 0.03 ms | 0.01 ms | 0.09 ms |
+| Uncached sequence | 33.65 ms | 17.44 ms | 829.64 ms | 98.72 ms |
+| Cached sequence | - | 2.56 ms | - | 15.88 ms |
+| Cached steady | - | 0.049 ms | - | 0.279 ms |
+
+Indexed navigation and indexed completion use an already-built index in both trees; they are not a cache-lifecycle comparison. The cached sequence includes one required diagnostics pass for a fresh document version; subsequent provider calls reuse that version's index. The cache benchmark is the measured justification for the per-document cache.
+
+The older `scripts/diagnostics-benchmark.js` and `scripts/navigation-benchmark.js` remain runnable for continuity. Current diagnostics-benchmark readings include large index 32.21 ms and full 35.13 ms; current navigation-benchmark readings on its 3,201-line workload are parse 2.38 ms, index build 4.28 ms, definition lookup 0.001 ms, references lookup 0.004 ms, rename lookup 0.119 ms and definition with index build 4.86 ms. These are separate-fixture readings, not mixed into the paired tables above.
+
+### Differential correctness
+
+`scripts/differential.js --write` recorded exact v0.5.0 outputs from commit `e6dab4e` into `test/snapshots/v0.5.0-differential.json`; `--check` compares the optimized tree against that snapshot. Coverage includes all fixtures plus synthetic navigation, scopes, duplicates, malformed input, generics, CRLF and large cases, comparing exact token streams, parsed symbols, full index records, definition/reference/rename results, diagnostics (codes, severities, ranges, messages and related information), completion entries and hover content. `test/differential.test.js` guards the snapshot and passes without differences. The existing 135 tests also pass unchanged alongside 19 new tests.
 
 ## Known limits
 
@@ -240,3 +284,6 @@ Parse includes tokenization; index includes parsing. Structural and symbol diagn
 - Diagnostics are structural and local only: no type checking, ownership checking, overload resolution, import resolution, receiver-member validation or compiler-equivalent analysis.
 - Unknown identifiers, imported symbols and arbitrary receiver members are intentionally not reported as unresolved.
 - Formatting remains outside this extension by design.
+- Performance limits remain: analysis is still synchronous and single-threaded, tokenization and parsing rewrite the whole document, and an edit invalidates the document cache so the next operation re-indexes the full document. There is no incremental parsing.
+- Large-document costs remain dominated by tokenization/parsing in index construction (30.19 ms of the 37.55 ms large full pass), completion entries still scan document text (12.40 ms), and structural diagnostics did not measurably improve. The cache holds one complete index and diagnostics per open document, bounded by open documents and released on close; it does not reduce memory for a single large open file.
+- Timings are local shared-machine medians and vary under background load; they are not portable performance guarantees.
