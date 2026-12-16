@@ -212,6 +212,7 @@ function buildSymbolIndex(text, options = {}) {
     declarationByOffset,
     rootBindings,
     tokenIndexByStart,
+    bracketMatches: parsed.bracketMatches,
     byName,
     childrenByName,
     rootsByName,
@@ -220,25 +221,16 @@ function buildSymbolIndex(text, options = {}) {
   };
 
   collectParameterBindings(index);
-  collectLocalBindings(index);
-  index.typeContexts = collectTypeContexts(index);
+  const localDeclarations = [];
+  index.typeContexts = collectTypeContexts(index, localDeclarations);
+  collectLocalBindings(index, localDeclarations);
   collectReferences(index);
   return index;
 }
 
-function findClosing(tokens, openIndex, open, close) {
-  let depth = 0;
-  for (let index = openIndex; index < tokens.length; index += 1) {
-    if (tokens[index].value === open) {
-      depth += 1;
-    } else if (tokens[index].value === close) {
-      depth -= 1;
-      if (depth === 0) {
-        return index;
-      }
-    }
-  }
-  return tokens.length - 1;
+function closingIndex(index, openIndex) {
+  const match = index.bracketMatches.get(openIndex);
+  return match === undefined ? index.codeTokens.length - 1 : match;
 }
 
 function splitTopLevel(tokens, start, end, separator) {
@@ -269,26 +261,46 @@ function lastIdentifier(tokens) {
   return undefined;
 }
 
-function angleDelta(value) {
-  if (!/^[<>]+$/.test(value)) {
-    return 0;
+function isAngleCloseRun(value) {
+  if (value.length === 0) {
+    return false;
   }
+  for (let index = 0; index < value.length; index += 1) {
+    if (value.charCodeAt(index) !== 62) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function angleDelta(value) {
   let delta = 0;
-  for (const character of value) {
-    delta += character === '<' ? 1 : -1;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code === 60) {
+      delta += 1;
+    } else if (code === 62) {
+      delta -= 1;
+    } else {
+      return 0;
+    }
   }
   return delta;
 }
 
 function updateNesting(depth, value) {
-  if (value === '(' || value === '[' || value === '{') {
+  const code = value.charCodeAt(0);
+  if (code === 40 || code === 91 || code === 123) {
     return depth + 1;
   }
-  if (value === ')' || value === ']' || value === '}') {
+  if (code === 41 || code === 93 || code === 125) {
     return depth - 1;
   }
-  const delta = angleDelta(value);
-  return delta === 0 ? depth : depth + delta;
+  if (code === 60 || code === 62) {
+    const delta = angleDelta(value);
+    return delta === 0 ? depth : depth + delta;
+  }
+  return depth;
 }
 
 function markIdentifiers(tokens, starts, startIndex, endIndex) {
@@ -334,7 +346,7 @@ function isImportAlias(tokens, index) {
   return false;
 }
 
-function collectTypeContexts(index) {
+function collectTypeContexts(index, localDeclarations) {
   const tokens = index.codeTokens;
   const starts = new Set();
 
@@ -363,8 +375,7 @@ function collectTypeContexts(index) {
         }
       }
       if (openIndex !== -1) {
-        const closeIndex = findClosing(tokens, openIndex, '(', ')');
-        markParameterTypes(tokens, starts, openIndex, closeIndex);
+        markParameterTypes(tokens, starts, openIndex, closingIndex(index, openIndex));
       }
 
       let whereIndex = -1;
@@ -411,8 +422,7 @@ function collectTypeContexts(index) {
     } else if (record.kind === 'variant') {
       let openIndex = nameIndex + 1;
       if (tokens[openIndex] && tokens[openIndex].value === '(') {
-        const closeIndex = findClosing(tokens, openIndex, '(', ')');
-        markParameterTypes(tokens, starts, openIndex, closeIndex, true);
+        markParameterTypes(tokens, starts, openIndex, closingIndex(index, openIndex), true);
       }
     } else if (record.kind === 'impl') {
       let forIndex = -1;
@@ -447,8 +457,7 @@ function collectTypeContexts(index) {
     if ((token.value === 'as' && !isImportAlias(tokens, index)) || token.value === '->') {
       markTypePath(tokens, starts, index + 1);
     } else if (token.value === 'sizeof' && tokens[index + 1] && tokens[index + 1].value === '(') {
-      const closeIndex = findClosing(tokens, index + 1, '(', ')');
-      markIdentifiers(tokens, starts, index + 2, closeIndex - 1);
+      markIdentifiers(tokens, starts, index + 2, closingIndex(index, index + 1) - 1);
     } else if (token.value === 'where') {
       let colonIndex = -1;
       for (let cursor = index + 1; cursor < tokens.length; cursor += 1) {
@@ -489,6 +498,7 @@ function collectTypeContexts(index) {
       }
       if (nameIndex !== -1) {
         markIdentifiers(tokens, starts, index + 1, nameIndex - 1);
+        localDeclarations.push({ offset: token.start, name: tokens[nameIndex].value });
       }
     }
 
@@ -686,28 +696,13 @@ function isCallStart(tokens, index) {
       const value = tokens[cursor].value;
       if (value === '<') {
         depth += 1;
-      } else if (/^>+$/.test(value)) {
+      } else if (isAngleCloseRun(value)) {
         depth -= value.length;
       }
       cursor += 1;
     }
   }
   return Boolean(tokens[cursor] && tokens[cursor].value === '(');
-}
-
-function findBraceEnd(tokens, openIndex) {
-  let depth = 0;
-  for (let index = openIndex; index < tokens.length; index += 1) {
-    if (tokens[index].value === '{') {
-      depth += 1;
-    } else if (tokens[index].value === '}') {
-      depth -= 1;
-      if (depth === 0) {
-        return index;
-      }
-    }
-  }
-  return tokens.length - 1;
 }
 
 function collectLiteralFields(index) {
@@ -729,7 +724,7 @@ function collectLiteralFields(index) {
       continue;
     }
 
-    const closeIndex = findBraceEnd(tokens, startIndex + 1);
+    const closeIndex = closingIndex(index, startIndex + 1);
     let depth = 1;
     for (let cursor = startIndex + 2; cursor < closeIndex; cursor += 1) {
       const current = tokens[cursor];
@@ -988,7 +983,7 @@ function collectParameterBindings(index) {
       continue;
     }
 
-    const closeIndex = findClosing(index.codeTokens, openIndex, '(', ')');
+    const closeIndex = closingIndex(index, openIndex);
     const segments = splitTopLevel(index.codeTokens, openIndex + 1, closeIndex - 1, ',');
     for (const segment of segments) {
       const nameToken = lastIdentifier(segment);
@@ -1011,42 +1006,13 @@ function statementEnd(tokens, start) {
   return tokens.length - 1;
 }
 
-function collectLocalBindings(index) {
-  for (let tokenIndex = 0; tokenIndex < index.codeTokens.length; tokenIndex += 1) {
-    const token = index.codeTokens[tokenIndex];
-    if (token.value !== 'let' && token.value !== 'var' && token.value !== 'const') {
-      continue;
-    }
-
-    const endIndex = statementEnd(index.codeTokens, tokenIndex + 1);
-    let equalsIndex = -1;
-    let depth = 0;
-    for (let cursor = tokenIndex + 1; cursor < endIndex; cursor += 1) {
-      const value = index.codeTokens[cursor].value;
-      if (value === '=' && depth === 0) {
-        equalsIndex = cursor;
-        break;
-      }
-      depth = updateNesting(depth, value);
-    }
-
-    const nameEnd = equalsIndex === -1 ? endIndex : equalsIndex;
-    let nameToken;
-    for (let cursor = nameEnd - 1; cursor > tokenIndex; cursor -= 1) {
-      if (index.codeTokens[cursor].type === 'identifier') {
-        nameToken = index.codeTokens[cursor];
-        break;
-      }
-    }
-    if (!nameToken) {
-      continue;
-    }
-
-    const scope = scopeAt(index, token.start);
+function collectLocalBindings(index, localDeclarations) {
+  for (const declaration of localDeclarations) {
+    const scope = scopeAt(index, declaration.offset);
     if (scope) {
-      scope.bindings.add(nameToken.value);
+      scope.bindings.add(declaration.name);
     } else {
-      index.rootBindings.add(nameToken.value);
+      index.rootBindings.add(declaration.name);
     }
   }
 }
