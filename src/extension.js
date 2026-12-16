@@ -167,8 +167,9 @@ class NirqobaCompletionProvider {
 
     const lineText = document.lineAt(position.line).text;
     const cached = peekDocumentAnalysis(document);
-    const text = cached ? '' : document.getText();
-    const offset = typeof document.offsetAt === 'function'
+    const hasOffsetAt = typeof document.offsetAt === 'function';
+    const text = cached && hasOffsetAt ? '' : document.getText();
+    const offset = hasOffsetAt
       ? document.offsetAt(position)
       : offsetAtPosition(text, position.line, position.character);
     const index = cached ? cached.index : undefined;

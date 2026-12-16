@@ -6,6 +6,11 @@ const assert = require('node:assert/strict');
 const Module = require('node:module');
 const fs = require('node:fs');
 const path = require('node:path');
+const {
+  hasCachedDocument,
+  peekDocumentAnalysis,
+  getDocumentAnalysis
+} = require('../src/documentState');
 
 const FORBIDDEN_MODULES = new Set([
   'child_process',
@@ -246,6 +251,35 @@ function makeDocument(text, options = {}) {
       return { text: lines[line] || '' };
     },
     offsetAt(position) {
+      let offset = 0;
+      for (let index = 0; index < position.line; index += 1) {
+        offset += lines[index].length + 1;
+      }
+      return offset + position.character;
+    }
+  };
+}
+
+function makeVersionedDocument(initialText, options = {}) {
+  let text = initialText;
+  let version = 1;
+  const uri = options.uri || { scheme: 'file', fsPath: 'file:///versioned.nrqba' };
+  return {
+    languageId: options.languageId || 'nirqoba',
+    uri,
+    get version() {
+      return version;
+    },
+    getText: () => text,
+    replaceText(next) {
+      text = next;
+      version += 1;
+    },
+    lineAt(line) {
+      return { text: text.split(/\r?\n/)[line] || '' };
+    },
+    offsetAt(position) {
+      const lines = text.split(/\r?\n/);
       let offset = 0;
       for (let index = 0; index < position.line; index += 1) {
         offset += lines[index].length + 1;
@@ -530,5 +564,126 @@ test('hover provider uses bundled documentation only', () => {
   assert.equal(
     registration.provider.provideHover(makeDocument('int unknown_word = 1;'), { line: 0, character: 6 }),
     undefined
+  );
+});
+
+test('rapid edits invalidate cached analysis and never serve stale results', () => {
+  const uri = { scheme: 'file', fsPath: 'file:///rapid.nrqba' };
+  const document = makeVersionedDocument(
+    ['module demo;', 'int function target() { return 1; }', 'int function main() { return target(); }'].join('\n'),
+    { uri }
+  );
+  const definitionProvider = registrations.find((entry) => entry.type === 'definition').provider;
+  const referenceProvider = registrations.find((entry) => entry.type === 'references').provider;
+  const renameProvider = registrations.find((entry) => entry.type === 'rename').provider;
+
+  workspaceHandlers.open(document);
+  assert.equal(hasCachedDocument(document), true);
+  const openedState = getDocumentAnalysis(document);
+  assert.equal(peekDocumentAnalysis(document), openedState);
+
+  for (let count = 1; count <= 8; count += 1) {
+    const calls = Array.from({ length: count }, () => 'target()').join(' + ');
+    const text = [
+      'module demo;',
+      'int function target() { return 1; }',
+      'int function main() {',
+      `    return ${calls};`,
+      '}'
+    ].join('\n');
+    document.replaceText(text);
+    workspaceHandlers.change({ document });
+
+    const published = diagnosticCalls.at(-1);
+    assert.equal(published.type, 'set');
+    assert.equal(published.uri, uri);
+    assert.deepEqual(published.diagnostics, []);
+
+    const cached = getDocumentAnalysis(document);
+    assert.notEqual(cached, openedState);
+    assert.equal(cached.version, document.version);
+    assert.equal(cached.index.text, text);
+
+    const line = 3;
+    const character = text.split('\n')[line].indexOf('target') + 1;
+    const definition = definitionProvider.provideDefinition(document, { line, character });
+    assert.ok(definition);
+    assert.equal(definition.range.start.line, 1);
+    assert.equal(definition.range.start.character, 13);
+    assert.equal(getDocumentAnalysis(document), cached);
+
+    const references = referenceProvider.provideReferences(
+      document,
+      { line, character },
+      { includeDeclaration: true }
+    );
+    assert.equal(references.length, count + 1);
+    assert.ok(references.every((location) => location.range.start.line === 1 || location.range.start.line === 3));
+    assert.equal(getDocumentAnalysis(document), cached);
+
+    const prepared = renameProvider.prepareRename(document, { line, character });
+    assert.equal(prepared.placeholder, 'target');
+    const edit = renameProvider.provideRenameEdits(document, { line, character }, 'renamed');
+    assert.equal(edit.edits.length, count + 1);
+    assert.ok(edit.edits.every((entry) => entry.newText === 'renamed'));
+    assert.equal(getDocumentAnalysis(document), cached);
+  }
+
+  document.replaceText('module demo;\nstruct Broken {');
+  workspaceHandlers.change({ document });
+  assert.deepEqual(
+    diagnosticCalls.at(-1).diagnostics.map((diagnostic) => diagnostic.code),
+    ['NRQ1001']
+  );
+  const brokenState = getDocumentAnalysis(document);
+  workspaceHandlers.save(document);
+  assert.equal(getDocumentAnalysis(document), brokenState);
+  assert.equal(diagnosticCalls.at(-1).type, 'set');
+  assert.deepEqual(
+    diagnosticCalls.at(-1).diagnostics.map((diagnostic) => diagnostic.code),
+    ['NRQ1001']
+  );
+});
+
+test('closed documents release their cache state and reopen fresh', () => {
+  const uri = { scheme: 'file', fsPath: 'file:///closed-cache.nrqba' };
+  const document = makeVersionedDocument(
+    'module demo;\nint function old_name() { return 1; }',
+    { uri }
+  );
+  const definitionProvider = registrations.find((entry) => entry.type === 'definition').provider;
+
+  workspaceHandlers.open(document);
+  assert.equal(hasCachedDocument(document), true);
+  const firstDefinition = definitionProvider.provideDefinition(document, {
+    line: 1,
+    character: 14
+  });
+  assert.equal(firstDefinition.range.start.line, 1);
+
+  workspaceHandlers.close(document);
+  assert.equal(hasCachedDocument(document), false);
+  assert.equal(peekDocumentAnalysis(document), undefined);
+  assert.ok(!diagnosticCollection.states.has(uri));
+
+  document.replaceText([
+    'module demo;',
+    'int function fresh_name() { return 2; }',
+    'int function main() { return fresh_name(); }'
+  ].join('\n'));
+  workspaceHandlers.open(document);
+  assert.equal(hasCachedDocument(document), true);
+  assert.deepEqual(diagnosticCalls.at(-1).diagnostics, []);
+  const callLine = document.lineAt(2).text;
+  const secondDefinition = definitionProvider.provideDefinition(document, {
+    line: 2,
+    character: callLine.indexOf('fresh_name') + 1
+  });
+  assert.ok(secondDefinition);
+  assert.equal(secondDefinition.range.start.line, 1);
+  assert.equal(secondDefinition.range.start.character, 13);
+  assert.equal(
+    definitionProvider.provideDefinition(document, { line: 1, character: 14 }).range.start.line,
+    1
   );
 });

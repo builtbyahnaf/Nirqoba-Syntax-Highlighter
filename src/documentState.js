@@ -6,7 +6,11 @@ const { diagnoseIndex } = require('./diagnostics');
 const states = new WeakMap();
 
 function documentId(document) {
-  if (document.uri && typeof document.uri.toString === 'function') {
+  if (
+    document.uri &&
+    typeof document.uri.toString === 'function' &&
+    document.uri.toString !== Object.prototype.toString
+  ) {
     return document.uri.toString();
   }
   if (document.uri && document.uri.fsPath) {
