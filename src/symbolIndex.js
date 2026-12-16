@@ -221,7 +221,6 @@ function buildSymbolIndex(text, options = {}) {
     scopeSegments: buildScopeSegments(records)
   };
 
-  collectParameterBindings(index);
   const localDeclarations = [];
   index.typeContexts = collectTypeContexts(index, localDeclarations);
   collectLocalBindings(index, localDeclarations);
@@ -232,34 +231,6 @@ function buildSymbolIndex(text, options = {}) {
 function closingIndex(index, openIndex) {
   const match = index.bracketMatches.get(openIndex);
   return match === undefined ? index.codeTokens.length - 1 : match;
-}
-
-function splitTopLevel(tokens, start, end, separator) {
-  const segments = [];
-  let depth = 0;
-  let segmentStart = start;
-
-  for (let index = start; index <= end; index += 1) {
-    const value = tokens[index].value;
-    if (value === separator && depth === 0) {
-      segments.push(tokens.slice(segmentStart, index));
-      segmentStart = index + 1;
-      continue;
-    }
-    depth = updateNesting(depth, value);
-  }
-
-  segments.push(tokens.slice(segmentStart, end + 1));
-  return segments;
-}
-
-function lastIdentifier(tokens) {
-  for (let index = tokens.length - 1; index >= 0; index -= 1) {
-    if (tokens[index].type === 'identifier') {
-      return tokens[index];
-    }
-  }
-  return undefined;
 }
 
 function isAngleCloseRun(value) {
@@ -312,26 +283,44 @@ function markIdentifiers(tokens, starts, startIndex, endIndex) {
   }
 }
 
-function markParameterTypes(tokens, starts, openIndex, closeIndex, singleAsType = false) {
-  const segments = splitTopLevel(tokens, openIndex + 1, closeIndex - 1, ',');
-  for (const segment of segments) {
-    const identifiers = segment.filter((token) => token.type === 'identifier');
-    if (identifiers.length === 0) {
-      continue;
-    }
-    if (identifiers.length === 1) {
-      if (singleAsType) {
-        starts.add(identifiers[0].start);
-      }
-      continue;
-    }
-    const nameToken = identifiers[identifiers.length - 1];
-    for (const token of identifiers) {
-      if (token !== nameToken) {
-        starts.add(token.start);
-      }
-    }
+function applyParameterSegment(identifiers, starts, singleAsType, bindings) {
+  if (identifiers.length === 0) {
+    return;
   }
+  const nameToken = identifiers[identifiers.length - 1];
+  if (bindings) {
+    bindings.add(nameToken.value);
+  }
+  if (identifiers.length === 1) {
+    if (singleAsType) {
+      starts.add(nameToken.start);
+    }
+    return;
+  }
+  for (let index = 0; index < identifiers.length - 1; index += 1) {
+    starts.add(identifiers[index].start);
+  }
+}
+
+function markParameterTypes(tokens, starts, openIndex, closeIndex, singleAsType = false, bindings = undefined) {
+  const identifiers = [];
+  let depth = 0;
+  const end = closeIndex - 1;
+
+  for (let index = openIndex + 1; index <= end; index += 1) {
+    const token = tokens[index];
+    if (token.value === ',' && depth === 0) {
+      applyParameterSegment(identifiers, starts, singleAsType, bindings);
+      identifiers.length = 0;
+      continue;
+    }
+    if (token.type === 'identifier') {
+      identifiers.push(token);
+    }
+    depth = updateNesting(depth, token.value);
+  }
+
+  applyParameterSegment(identifiers, starts, singleAsType, bindings);
 }
 
 function isImportAlias(tokens, index) {
@@ -376,7 +365,14 @@ function collectTypeContexts(index, localDeclarations) {
         }
       }
       if (openIndex !== -1) {
-        markParameterTypes(tokens, starts, openIndex, closingIndex(index, openIndex));
+        markParameterTypes(
+          tokens,
+          starts,
+          openIndex,
+          closingIndex(index, openIndex),
+          false,
+          record.bindings
+        );
       }
 
       let whereIndex = -1;
@@ -956,43 +952,6 @@ function prepareRename(index, offset) {
     return undefined;
   }
   return { record: resolved.record, range: resolved.record.selection.range };
-}
-
-function collectParameterBindings(index) {
-  for (const record of index.records) {
-    if (record.kind !== 'function' && record.kind !== 'method') {
-      continue;
-    }
-
-    const nameIndex = index.tokenIndexByStart.get(record.selection.startOffset);
-    if (nameIndex === undefined) {
-      continue;
-    }
-
-    let openIndex = -1;
-    for (let cursor = nameIndex + 1; cursor < index.codeTokens.length; cursor += 1) {
-      const value = index.codeTokens[cursor].value;
-      if (value === '(') {
-        openIndex = cursor;
-        break;
-      }
-      if (value === '{' || value === ';') {
-        break;
-      }
-    }
-    if (openIndex === -1) {
-      continue;
-    }
-
-    const closeIndex = closingIndex(index, openIndex);
-    const segments = splitTopLevel(index.codeTokens, openIndex + 1, closeIndex - 1, ',');
-    for (const segment of segments) {
-      const nameToken = lastIdentifier(segment);
-      if (nameToken) {
-        record.bindings.add(nameToken.value);
-      }
-    }
-  }
 }
 
 function statementEnd(tokens, start) {
