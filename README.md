@@ -112,7 +112,7 @@ Diagnostics ignore comments and literal contents. Nested `()`, `[]` and `{}` are
 
 Diagnostics update synchronously from the current document. There are no timers, background workers or arbitrary debounce delays.
 
-The diagnostic benchmark uses generated small, medium, large, deeply nested, malformed and declaration-heavy files. Five local runs gave these full-pass medians: 0.35 ms (181 lines), 12.01 ms (3,601 lines), 319.29 ms (18,001 lines), 0.59 ms (deep nesting), 1.94 ms (malformed) and 28.23 ms (declaration-heavy). These measurements include an index build and are not a speed comparison with a differently sized v0.4 workload. `ARCHITECTURE.md` has the full table.
+`scripts/performance-benchmark.js` measures generated small, medium, large, deeply nested, malformed and declaration-heavy files. Paired five-round medians (two warm-up runs per round) on a clean v0.5.0 copy and the optimized tree gave a large 18,001-line full-pass median of 37.55 ms versus 248.49 ms, and index construction of 30.19 ms versus 260.97 ms. Medium full analysis fell from 11.82 ms to 5.04 ms. The baseline was reproduced on the same machine with the same script. Timings vary under background load, structural diagnostics stayed effectively flat (2.33 ms to 2.36 ms), and no incremental parsing is involved. `ARCHITECTURE.md` has runtime details, methodology and complete before/after tables.
 
 ## Installation
 
