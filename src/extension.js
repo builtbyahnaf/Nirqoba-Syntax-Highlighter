@@ -10,13 +10,17 @@ const {
   offsetAtPosition
 } = require('./languageService');
 const {
-  buildSymbolIndex,
   getDefinition,
   getReferences,
   getRenameRanges,
   prepareRename
 } = require('./symbolIndex');
-const { analyze } = require('./diagnostics');
+const {
+  peekDocumentAnalysis,
+  getDocumentAnalysis,
+  getDocumentDiagnostics,
+  invalidateDocument
+} = require('./documentState');
 
 const DIAGNOSTIC_SEVERITY = {
   error: vscode.DiagnosticSeverity.Error,
@@ -76,7 +80,7 @@ function refreshDiagnostics(collection, document) {
   if (!isNirqobaDocument(document)) {
     return;
   }
-  const diagnostics = analyze(document.getText(), { documentId: documentId(document) });
+  const diagnostics = getDocumentDiagnostics(document);
   collection.set(document.uri, diagnostics.map((diagnostic) => toDiagnostic(document, diagnostic)));
 }
 
@@ -86,16 +90,6 @@ function clearDiagnostics(collection, document) {
   }
 }
 
-function documentId(document) {
-  if (document.uri && typeof document.uri.toString === 'function') {
-    return document.uri.toString();
-  }
-  if (document.uri && document.uri.fsPath) {
-    return document.uri.fsPath;
-  }
-  return '<document>';
-}
-
 function positionOffset(document, position) {
   if (typeof document.offsetAt === 'function') {
     return document.offsetAt(position);
@@ -103,9 +97,6 @@ function positionOffset(document, position) {
   return offsetAtPosition(document.getText(), position.line, position.character);
 }
 
-function indexFor(document) {
-  return buildSymbolIndex(document.getText(), { documentId: documentId(document) });
-}
 
 function toDocumentSymbol(symbol) {
   const range = new vscode.Range(
@@ -135,7 +126,7 @@ function toDocumentSymbol(symbol) {
 
 class NirqobaDocumentSymbolProvider {
   provideDocumentSymbols(document) {
-    return require('./languageService').collectSymbols(document.getText()).map(toDocumentSymbol);
+    return getDocumentAnalysis(document).index.symbols.map(toDocumentSymbol);
   }
 }
 
@@ -174,20 +165,25 @@ class NirqobaCompletionProvider {
       return completionEntries().map(toCompletionItem);
     }
 
-    const text = document.getText();
     const lineText = document.lineAt(position.line).text;
+    const cached = peekDocumentAnalysis(document);
+    const text = cached ? '' : document.getText();
     const offset = typeof document.offsetAt === 'function'
       ? document.offsetAt(position)
       : offsetAtPosition(text, position.line, position.character);
-    const context = getCompletionContext(text, lineText, position.character, offset);
+    const index = cached ? cached.index : undefined;
+    const context = getCompletionContext(text, lineText, position.character, offset, index);
 
-    return completionEntriesForContext(context, text).map(toCompletionItem);
+    return completionEntriesForContext(context, text, index).map(toCompletionItem);
   }
 }
 
 class NirqobaDefinitionProvider {
   provideDefinition(document, position) {
-    const result = getDefinition(indexFor(document), positionOffset(document, position));
+    const result = getDefinition(
+      getDocumentAnalysis(document).index,
+      positionOffset(document, position)
+    );
     if (!result) {
       return undefined;
     }
@@ -198,7 +194,7 @@ class NirqobaDefinitionProvider {
 class NirqobaReferenceProvider {
   provideReferences(document, position, context) {
     const result = getReferences(
-      indexFor(document),
+      getDocumentAnalysis(document).index,
       positionOffset(document, position),
       Boolean(context && context.includeDeclaration)
     );
@@ -208,7 +204,10 @@ class NirqobaReferenceProvider {
 
 class NirqobaRenameProvider {
   prepareRename(document, position) {
-    const result = prepareRename(indexFor(document), positionOffset(document, position));
+    const result = prepareRename(
+      getDocumentAnalysis(document).index,
+      positionOffset(document, position)
+    );
     if (!result) {
       return undefined;
     }
@@ -220,7 +219,7 @@ class NirqobaRenameProvider {
 
   provideRenameEdits(document, position, newName) {
     const result = getRenameRanges(
-      indexFor(document),
+      getDocumentAnalysis(document).index,
       positionOffset(document, position),
       newName
     );
@@ -280,9 +279,15 @@ function activate(context) {
   context.subscriptions.push(
     collection,
     vscode.workspace.onDidOpenTextDocument((document) => refreshDiagnostics(collection, document)),
-    vscode.workspace.onDidChangeTextDocument((event) => refreshDiagnostics(collection, event.document)),
+    vscode.workspace.onDidChangeTextDocument((event) => {
+      invalidateDocument(event.document);
+      refreshDiagnostics(collection, event.document);
+    }),
     vscode.workspace.onDidSaveTextDocument((document) => refreshDiagnostics(collection, document)),
-    vscode.workspace.onDidCloseTextDocument((document) => clearDiagnostics(collection, document)),
+    vscode.workspace.onDidCloseTextDocument((document) => {
+      invalidateDocument(document);
+      clearDiagnostics(collection, document);
+    }),
 
     vscode.languages.registerDocumentSymbolProvider(
       selector,

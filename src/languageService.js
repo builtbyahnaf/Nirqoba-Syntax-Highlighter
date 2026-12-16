@@ -76,9 +76,10 @@ function memberCompletionEntries(container) {
     }));
 }
 
-function memberContext(receiver, text, offset) {
+function memberContext(receiver, text, offset, index) {
   if (receiver === 'self') {
-    const container = enclosingContainer(parseSymbols(text), offset);
+    const symbols = index ? index.symbols : parseSymbols(text);
+    const container = enclosingContainer(symbols, offset);
     return container
       ? { kind: 'members', members: memberCompletionEntries(container) }
       : { kind: 'none' };
@@ -91,12 +92,12 @@ function memberContext(receiver, text, offset) {
   return { kind: 'none' };
 }
 
-function getCompletionContext(text, lineText, character, offset = offsetAtPosition(text, 0, character)) {
+function getCompletionContext(text, lineText, character, offset = offsetAtPosition(text, 0, character), index = undefined) {
   const prefix = lineText.slice(0, character);
 
   const receiverMatch = /([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*(?:[A-Za-z_][A-Za-z0-9_]*)?$/.exec(prefix);
   if (receiverMatch) {
-    return memberContext(receiverMatch[1], text, offset);
+    return memberContext(receiverMatch[1], text, offset, index);
   }
 
   if (/\.\s*(?:[A-Za-z_][A-Za-z0-9_]*)?$/.test(prefix)) {
@@ -162,15 +163,32 @@ function uniqueEntries(entries) {
   });
 }
 
-function localTypeEntries(text) {
-  if (!text) {
+const LOCAL_TYPE_KINDS = new Set(['struct', 'class', 'interface', 'enum', 'type']);
+
+function localTypeEntries(text, index = undefined) {
+  if (!text && !index) {
     return [];
   }
 
   const entries = [];
+  if (index) {
+    for (const record of index.records) {
+      if (LOCAL_TYPE_KINDS.has(record.kind)) {
+        entries.push({
+          label: record.name,
+          kind: 'type',
+          detail: `${record.kind} in this document`,
+          documentation: `Local ${record.kind} declaration.`,
+          category: 'localType'
+        });
+      }
+    }
+    return entries;
+  }
+
   const visit = (symbols) => {
     for (const symbol of symbols) {
-      if (['struct', 'class', 'interface', 'enum', 'type'].includes(symbol.kind)) {
+      if (LOCAL_TYPE_KINDS.has(symbol.kind)) {
         entries.push({
           label: symbol.name,
           kind: 'type',
@@ -186,12 +204,22 @@ function localTypeEntries(text) {
   return entries;
 }
 
-function importedModuleEntries(text) {
-  if (!text) {
+function importedModuleEntries(text, index = undefined) {
+  if (!text && !index) {
     return [];
   }
 
-  const tokens = tokenize(text).filter((token) => token.type !== 'comment');
+  let tokens;
+  if (index) {
+    tokens = [];
+    for (const token of index.tokens) {
+      if (token.type !== 'comment') {
+        tokens.push(token);
+      }
+    }
+  } else {
+    tokens = tokenize(text).filter((token) => token.type !== 'comment');
+  }
   const entries = [];
 
   for (let index = 0; index < tokens.length; index += 1) {
@@ -237,15 +265,15 @@ function importedModuleEntries(text) {
   return entries;
 }
 
-function completionEntriesForContext(context, text) {
+function completionEntriesForContext(context, text, index = undefined) {
   if (context.kind === 'none') {
     return [];
   }
   if (context.kind === 'types') {
-    return uniqueEntries([...entriesByKind('type'), ...localTypeEntries(text)]);
+    return uniqueEntries([...entriesByKind('type'), ...localTypeEntries(text, index)]);
   }
   if (context.kind === 'modules') {
-    return uniqueEntries([...moduleEntries(), ...importedModuleEntries(text)]);
+    return uniqueEntries([...moduleEntries(), ...importedModuleEntries(text, index)]);
   }
   if (context.kind === 'members') {
     return uniqueEntries(context.members);
