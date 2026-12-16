@@ -74,7 +74,9 @@ These features run locally and do not need a server, compiler, network connectio
 - **Hover help:** bundled documentation with the name, category, description, signature, a short Nirqoba example and usage notes where the language reference provides them. Qualified names such as `memory.allocate` resolve to the matching member entry.
 - **Local diagnostics:** reliable structural, declaration and scope problems appear in the Problems panel and as squiggles while you edit. Diagnostics refresh on open, change and save, and clear when the document closes. They use only the local parser and symbol index; no compiler is run.
 
-The local parser tokenizes comments, strings and character literals so braces and declaration-like words inside them cannot change the outline. It matches braces and brackets, then reads declarations from tokens rather than line patterns. A local symbol index adds declaration identity, parent scope, qualified names and verified reference ranges. A separate diagnostic engine reuses one parse and index per pass. This is a lightweight syntactic parser: it does **not** type-check, resolve imports or evaluate expressions.
+The local parser tokenizes comments, strings and character literals so braces and declaration-like words inside them cannot change the outline. It matches braces and brackets, then reads declarations from tokens rather than line patterns. A local symbol index adds declaration identity, parent scope, qualified names and verified reference ranges. A separate diagnostic engine runs over a prebuilt index.
+
+In the VS Code adapter, diagnostics, outline, definition, references, rename and completion share one versioned analysis per open document. `src/documentState.js` stores that state in a `WeakMap` keyed by the document object. A numeric `document.version` is authoritative; unversioned documents compare their current text. Change events invalidate the state before the refresh, and close events invalidate it and delete the document's diagnostics, so closed documents are not retained. Each edit still rebuilds the full index; incremental parsing is not used. This is a lightweight syntactic parser: it does **not** type-check, resolve imports or evaluate expressions.
 
 Navigation is document-scoped. It resolves fields through `self.` and struct-literal labels when the owning type is unambiguous. It does not infer the type of an arbitrary receiver, so `value.field` on a local variable returns no definition or reference. Methods resolve through `self.`, a local type name, or an unqualified call in the enclosing scope. Duplicate declarations with the same name in one scope are treated as ambiguous and produce no navigation result.
 
@@ -117,7 +119,7 @@ The diagnostic benchmark uses generated small, medium, large, deeply nested, mal
 ### From a VSIX file
 
 ```sh
-code --install-extension nirqoba-syntax-highlighter-0.5.0.vsix
+code --install-extension nirqoba-syntax-highlighter-0.6.0.vsix
 ```
 
 Reload VS Code after the install. Open any `.nrqba` file. The status bar shows **Nirqoba** and highlighting starts at once.
@@ -145,6 +147,7 @@ VS Code 1.85 or later. There are no runtime dependencies and no compiler require
 - **Structural diagnostics only.** The Problems panel reports only problems the local parser and symbol index can prove. It does not type-check, resolve imports, validate receiver members or reproduce compiler diagnostics. Use the Nirqoba compiler for complete validation.
 - **Some unresolved references are intentionally quiet.** Imported modules, external symbols and unknown identifiers are not marked undefined because cross-file resolution is unavailable. A limitation of the extension is not presented as a language error.
 - **Diagnostics are conservative near incomplete edits.** A finished malformed construct is reported; a declaration that is merely unfinished at the end of the file is usually left alone until it can be classified.
+- **Whole-document reanalysis after edits.** The cache avoids rebuilds for repeated provider calls on an unchanged document. An edit invalidates that document's cached index and diagnostics, and the next operation re-tokenizes and re-indexes the whole document. There is no incremental parsing.
 - **No formatter.** The extension does not change whitespace or code layout.
 - **No language server, by design.** There is no LSP client, server process or remote service, now or as a hidden fallback.
 - **`trait` is reserved.** It is highlighted but not offered in snippets.
@@ -166,9 +169,10 @@ VS Code 1.85 or later. There are no runtime dependencies and no compiler require
 | Structural diagnostic passes | `src/diagnosticStructural.js` |
 | Declaration and self diagnostic passes | `src/diagnosticSymbols.js` |
 | Diagnostic orchestration | `src/diagnostics.js` |
+| Versioned per-document analysis cache | `src/documentState.js` |
 | VS Code provider registration and diagnostic lifecycle | `src/extension.js` |
 
-The adapter creates one diagnostic collection and registers six providers for the `nirqoba` language: document symbols, completion, hover, definition, references and rename. It also registers four document lifecycle listeners: open, change, save and close. Diagnostics are set for Nirqoba documents and deleted when a document closes. See `ARCHITECTURE.md` for parser, symbol identity, diagnostics and navigation details.
+The adapter creates one diagnostic collection and registers six providers for the `nirqoba` language: document symbols, completion, hover, definition, references and rename. It also registers four document lifecycle listeners: open, change, save and close. Diagnostics are set for Nirqoba documents and deleted when a document closes. Diagnostics, outline, navigation, rename and completion reuse the versioned per-document index and diagnostics from `src/documentState.js`; change and close events invalidate that state. See `ARCHITECTURE.md` for parser, symbol identity, diagnostics, cache and navigation details.
 
 ## Publishing
 
