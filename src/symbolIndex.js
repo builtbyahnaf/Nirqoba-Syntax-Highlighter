@@ -13,6 +13,7 @@ const NAVIGABLE_KINDS = new Set([
   'module', 'function', 'method', 'struct', 'class', 'interface', 'enum', 'type', 'field', 'variant'
 ]);
 const MODIFIERS = new Set(['public', 'private', 'protected']);
+const RECEIVER_KINDS = new Set([...TYPE_KINDS, 'module']);
 
 function tokenRange(token) {
   return {
@@ -160,6 +161,7 @@ function buildSymbolIndex(text, options = {}) {
   }
 
   const byName = new Map();
+  const childrenByName = new Map();
   for (const record of records) {
     const group = byName.get(record.name);
     if (group) {
@@ -167,7 +169,36 @@ function buildSymbolIndex(text, options = {}) {
     } else {
       byName.set(record.name, [record]);
     }
+    if (record.children.length > 0) {
+      const childGroups = new Map();
+      for (const child of record.children) {
+        const childGroup = childGroups.get(child.name);
+        if (childGroup) {
+          childGroup.push(child);
+        } else {
+          childGroups.set(child.name, [child]);
+        }
+      }
+      childrenByName.set(record, childGroups);
+    }
   }
+
+  const rootsByName = new Map();
+  for (const record of roots) {
+    const group = rootsByName.get(record.name);
+    if (group) {
+      group.push(record);
+    } else {
+      rootsByName.set(record.name, [record]);
+    }
+  }
+
+  const selectionRecords = records
+    .filter((record) => record.kind !== 'impl')
+    .slice()
+    .sort((left, right) =>
+      left.selection.startOffset - right.selection.startOffset || left.id - right.id
+    );
 
   const index = {
     text,
@@ -181,7 +212,11 @@ function buildSymbolIndex(text, options = {}) {
     declarationByOffset,
     rootBindings,
     tokenIndexByStart,
-    byName
+    byName,
+    childrenByName,
+    rootsByName,
+    selectionRecords,
+    scopeSegments: buildScopeSegments(records)
   };
 
   collectParameterBindings(index);
@@ -509,11 +544,6 @@ function addReference(index, record, token) {
   if (!record || record.ambiguous || index.declarationByOffset.has(token.start)) {
     return;
   }
-  for (let parent = record.parent; parent; parent = parent.parent) {
-    if (parent.ambiguous) {
-      return;
-    }
-  }
   if (index.referenceByStart.has(token.start)) {
     return;
   }
@@ -528,19 +558,36 @@ function addReference(index, record, token) {
   index.referenceTokens.push({ start: token.start, end: token.end, record, token, reference });
 }
 
-function directMembers(record, name) {
+function directMembers(index, record, name) {
   if (!record) {
     return [];
   }
-  return record.children.filter(
-    (child) => child.name === name && MEMBER_KINDS.has(child.kind) && !child.ambiguous
-  );
+  const group = index.childrenByName.get(record);
+  const candidates = group ? group.get(name) : undefined;
+  if (!candidates) {
+    return [];
+  }
+  const members = [];
+  for (const child of candidates) {
+    if (MEMBER_KINDS.has(child.kind) && !child.ambiguous) {
+      members.push(child);
+    }
+  }
+  return members;
 }
 
 function moduleMembers(index, name) {
-  return index.roots.filter(
-    (record) => !record.parent && record.name === name && NAVIGABLE_KINDS.has(record.kind)
-  );
+  const candidates = index.rootsByName.get(name);
+  if (!candidates) {
+    return [];
+  }
+  const members = [];
+  for (const record of candidates) {
+    if (NAVIGABLE_KINDS.has(record.kind)) {
+      members.push(record);
+    }
+  }
+  return members;
 }
 
 function implTargetRecord(index, impl) {
@@ -576,11 +623,11 @@ function selfContainer(index, offset) {
   return undefined;
 }
 
-function selfMember(container, name) {
+function selfMember(index, container, name) {
   if (!container) {
     return undefined;
   }
-  const own = directMembers(container.record, name);
+  const own = directMembers(index, container.record, name);
   if (own.length === 1) {
     return own[0];
   }
@@ -588,7 +635,7 @@ function selfMember(container, name) {
     return undefined;
   }
   if (container.target && container.target !== container.record) {
-    const targetMembers = directMembers(container.target, name);
+    const targetMembers = directMembers(index, container.target, name);
     return targetMembers.length === 1 ? targetMembers[0] : undefined;
   }
   return undefined;
@@ -603,7 +650,7 @@ function resolveQualified(index, tokens, tokenIndex, token) {
 
   const memberName = token.value;
   if (receiver.value === 'self') {
-    const member = selfMember(selfContainer(index, token.start), memberName);
+    const member = selfMember(index, selfContainer(index, token.start), memberName);
     addReference(index, member, token);
     return;
   }
@@ -612,8 +659,7 @@ function resolveQualified(index, tokens, tokenIndex, token) {
     return;
   }
 
-  const receiverKinds = new Set([...TYPE_KINDS, 'module']);
-  const receiverRecord = resolveSimple(index, receiver.value, receiver.start, receiverKinds, { ignoreBindings: true });
+  const receiverRecord = resolveSimple(index, receiver.value, receiver.start, RECEIVER_KINDS, { ignoreBindings: true });
   if (!receiverRecord) {
     return;
   }
@@ -622,7 +668,7 @@ function resolveQualified(index, tokens, tokenIndex, token) {
 
   const members = receiverRecord.kind === 'module'
     ? moduleMembers(index, memberName)
-    : directMembers(receiverRecord, memberName);
+    : directMembers(index, receiverRecord, memberName);
   if (members.length === 1) {
     addReference(index, members[0], token);
   }
@@ -697,9 +743,17 @@ function collectLiteralFields(index) {
         tokens[cursor + 1] &&
         tokens[cursor + 1].value === ':'
       ) {
-        const field = type.children.find(
-          (child) => child.kind === 'field' && child.name === current.value && !child.ambiguous
-        );
+        const groups = index.childrenByName.get(type);
+        const candidates = groups ? groups.get(current.value) : undefined;
+        let field;
+        if (candidates) {
+          for (const child of candidates) {
+            if (child.kind === 'field' && !child.ambiguous) {
+              field = child;
+              break;
+            }
+          }
+        }
         if (field) {
           targets.set(current.start, field);
         }
@@ -799,10 +853,7 @@ function getReferences(index, offset, includeDeclaration = false) {
     return { record: undefined, ranges: [] };
   }
 
-  const ranges = resolved.record.references
-    .slice()
-    .sort((left, right) => left.startOffset - right.startOffset)
-    .map((reference) => reference.range);
+  const ranges = resolved.record.references.map((reference) => reference.range);
   if (includeDeclaration) {
     ranges.unshift(resolved.record.selection.range);
   }
@@ -1001,36 +1052,105 @@ function collectLocalBindings(index) {
 }
 
 function recordAtOffset(index, offset) {
-  for (const record of index.records) {
-    if (record.kind === 'impl') {
-      continue;
-    }
-    if (offset >= record.selection.startOffset && offset <= record.selection.endOffset) {
-      return record;
+  const records = index.selectionRecords;
+  let low = 0;
+  let high = records.length - 1;
+  let found = -1;
+
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    if (records[middle].selection.startOffset <= offset) {
+      found = middle;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
     }
   }
-  return undefined;
+
+  if (found === -1) {
+    return undefined;
+  }
+  const record = records[found];
+  return offset <= record.selection.endOffset ? record : undefined;
 }
 
-function scopeAt(index, offset) {
-  let best;
-  const visit = (record) => {
-    if (offset < record.declaration.startOffset || offset > record.declaration.endOffset) {
-      return;
+function buildScopeSegments(records) {
+  const events = [];
+
+  for (const record of records) {
+    if (!SCOPE_KINDS.has(record.kind)) {
+      continue;
     }
-    if (SCOPE_KINDS.has(record.kind)) {
-      if (!best || record.declaration.startOffset >= best.declaration.startOffset) {
+    events.push({ offset: record.declaration.startOffset, type: 1, record });
+    events.push({ offset: record.declaration.endOffset + 1, type: 0, record });
+  }
+
+  if (events.length === 0) {
+    return { offsets: [], records: [] };
+  }
+
+  events.sort((left, right) => left.offset - right.offset || left.type - right.type);
+
+  const active = [];
+  const offsets = [];
+  const segmentRecords = [];
+  let cursor = 0;
+
+  while (cursor < events.length) {
+    const offset = events[cursor].offset;
+    while (cursor < events.length && events[cursor].offset === offset) {
+      const event = events[cursor];
+      if (event.type === 0) {
+        const position = active.indexOf(event.record);
+        if (position !== -1) {
+          active.splice(position, 1);
+        }
+      } else {
+        active.push(event.record);
+      }
+      cursor += 1;
+    }
+
+    let best;
+    for (const record of active) {
+      if (
+        !best ||
+        record.declaration.startOffset > best.declaration.startOffset ||
+        (record.declaration.startOffset === best.declaration.startOffset && record.id > best.id)
+      ) {
         best = record;
       }
     }
-    for (const child of record.children) {
-      visit(child);
-    }
-  };
-  for (const root of index.roots) {
-    visit(root);
+
+    offsets.push(offset);
+    segmentRecords.push(best);
   }
-  return best;
+
+  return { offsets, records: segmentRecords };
+}
+
+function scopeAt(index, offset) {
+  const segments = index.scopeSegments;
+  if (!segments || segments.offsets.length === 0) {
+    return undefined;
+  }
+
+  const offsets = segments.offsets;
+  let low = 0;
+  let high = offsets.length - 1;
+  let found = -1;
+
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    if (offsets[middle] <= offset) {
+      found = middle;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+
+  return found === -1 ? undefined : segments.records[found];
 }
 
 function ancestors(record) {
@@ -1043,10 +1163,41 @@ function ancestors(record) {
   return result;
 }
 
-function directCandidates(record, name, kinds) {
-  return record.children.filter(
-    (child) => child.name === name && kinds.has(child.kind) && !child.ambiguous
-  );
+function uniqueCandidates(record, name, kinds, childrenByName) {
+  const group = childrenByName.get(record);
+  const candidates = group ? group.get(name) : undefined;
+  if (!candidates) {
+    return undefined;
+  }
+  let match;
+  for (const child of candidates) {
+    if (child.ambiguous || !kinds.has(child.kind)) {
+      continue;
+    }
+    if (match) {
+      return null;
+    }
+    match = child;
+  }
+  return match;
+}
+
+function uniqueRootCandidates(index, name, kinds) {
+  const candidates = index.rootsByName.get(name);
+  if (!candidates) {
+    return undefined;
+  }
+  let match;
+  for (const record of candidates) {
+    if (record.ambiguous || !kinds.has(record.kind)) {
+      continue;
+    }
+    if (match) {
+      return null;
+    }
+    match = record;
+  }
+  return match;
 }
 
 function resolveSimple(index, name, offset, kinds, options = {}) {
@@ -1056,12 +1207,12 @@ function resolveSimple(index, name, offset, kinds, options = {}) {
     if (!options.ignoreBindings && scope.bindings.has(name)) {
       return undefined;
     }
-    const candidates = directCandidates(scope, name, kinds);
-    if (candidates.length === 1) {
-      return candidates[0];
-    }
-    if (candidates.length > 1) {
+    const candidates = uniqueCandidates(scope, name, kinds, index.childrenByName);
+    if (candidates === null) {
       return undefined;
+    }
+    if (candidates) {
+      return candidates;
     }
     scope = scope.parent;
   }
@@ -1070,10 +1221,7 @@ function resolveSimple(index, name, offset, kinds, options = {}) {
     return undefined;
   }
 
-  const topLevel = index.roots.filter(
-    (record) => record.name === name && kinds.has(record.kind) && !record.ambiguous
-  );
-  return topLevel.length === 1 ? topLevel[0] : undefined;
+  return uniqueRootCandidates(index, name, kinds) || undefined;
 }
 
 module.exports = {
