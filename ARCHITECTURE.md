@@ -1,6 +1,6 @@
 # Local Intelligence Architecture
 
-This document describes the offline language services in version 0.5.0. Everything runs inside the VS Code extension host. There is no language server, compiler call, network request, background worker or runtime dependency.
+This document describes the offline language services in version 0.6.0. Everything runs inside the VS Code extension host. There is no language server, compiler call, network request, background worker or runtime dependency.
 
 ## Pipeline
 
@@ -8,27 +8,27 @@ This document describes the offline language services in version 0.5.0. Everythi
 document text
    |
    v
-src/parser.js: tokenize
-   |
-   v
-comment removal + bracket matching
+src/parser.js: tokenize, comment removal and bracket matching
    |
    v
 declaration scan -> hierarchy -> members
    |
    v
-src/symbolIndex.js: identity, scopes, qualified names, verified references
+src/symbolIndex.js: identity, scope segments, name maps, qualified names, verified references
    |
    +--> src/diagnosticStructural.js: delimiter, literal, declaration-name and generic checks
    |
    +--> src/diagnosticSymbols.js: duplicates, impl headers, type aliases and self
    |
-   +--> src/diagnostics.js: one-index orchestration, deduplication and sorting
+   +--> src/diagnostics.js: diagnoseIndex over one index, deduplication and sorting
    |
    +--> src/languageService.js: symbols, completion contexts, hover lookup
    |
    v
-src/extension.js: providers plus one diagnostic collection and document lifecycle listeners
+src/documentState.js: versioned WeakMap cache of one index and diagnostics per document
+   |
+   v
+src/extension.js: cached providers, one diagnostic collection and lifecycle invalidation
 ```
 
 Diagnostic modules:
@@ -39,7 +39,7 @@ Diagnostic modules:
 | `src/diagnosticShared.js` | Shared sets, delimiter maps, token-range conversion and diagnostic construction. |
 | `src/diagnosticStructural.js` | Delimiter, literal, declaration-name and generic passes. |
 | `src/diagnosticSymbols.js` | Duplicate, impl, type-alias and self passes. |
-| `src/diagnostics.js` | Public `analyze`, one-index orchestration, deduplication, sorting and re-exports. |
+| `src/diagnostics.js` | Public `analyze`, `diagnoseIndex` over an existing index, deduplication, sorting and re-exports. |
 
 `src/languageData.js` owns the bundled keyword, type, built-in, module and member API tables plus hover metadata. It has no VS Code imports.
 
@@ -59,6 +59,8 @@ The tokenizer recognises:
 - CRLF and LF input.
 
 Trivia is skipped without losing offsets. `maskSource(text)` replaces comments and literals with spaces while preserving newlines and total length.
+
+Scanning uses direct character dispatch rather than per-character regular expressions: comments and literals locate their terminators with `indexOf`, a first-character map selects multi-character operators, identifiers are sliced once from the source, and line/column tracking handles LF, CRLF and escapes exactly. `parseDocument(text)` returns `tokens`, `codeTokens`, `symbols` and `bracketMatches`. The symbol index reuses `bracketMatches` instead of matching delimiters again. The parser also stores bracket matches in a boundary map instead of temporary `_open` and `_close` fields on symbols.
 
 ## Structural parser
 
@@ -111,6 +113,8 @@ A declaration is identified by its document and source position, not by its spel
 
 Unqualified calls and type names walk the nearest scope outward. Local parameters and bindings shadow outer functions and types. Duplicate declarations in one scope are marked ambiguous and are not resolved. Arbitrary expression identifiers and unresolved receivers are never matched by spelling alone.
 
+Lookup data is precomputed during index construction: `scopeSegments` stores scope intervals for binary-search `scopeAt(offset)` lookups, `childrenByName` and `rootsByName` map direct children and roots by name, `selectionRecords` is sorted for binary-search declaration lookup, and `duplicateGroups` is shared with diagnostics. `RECEIVER_KINDS` is a static set. Local declaration scanning is shared, parameter type marking and binding collection use one pass, and references stay in source order without a redundant sort or parent-ambiguity walk.
+
 The index does not infer local variable types. `value.field` therefore has no definition or reference unless `value` is a resolved type name or `self`. Impl block names are compound ranges, not renameable identifiers; the interface and target type names inside an impl header resolve normally.
 
 ## Diagnostics
@@ -122,6 +126,8 @@ analyze(text, { documentId })
 ```
 
 One call builds one symbol index with `buildSymbolIndex(text, { documentId })` and reuses that index's tokens, code tokens, records and scopes. It does not re-tokenize or re-parse for individual passes. Results are deduplicated by code, range and message, then sorted by source position and code.
+
+`diagnoseIndex(index)` runs the diagnostic passes over an existing index; `analyze` builds one index and delegates to it. Diagnostic passes reuse `duplicateGroups`, use one `scopeAt` lookup for `self`, reuse `isAngleCloseRun` for angle-bracket runs, and avoid temporary slices and regex helper calls in hot paths. Codes, severities, ranges, related information, pass order and detection rules are unchanged from 0.5.0.
 
 A diagnostic contains `code`, `severity`, `category`, `message`, exact `range` and optional `relatedInformation` entries with exact ranges. Codes are stable:
 
@@ -144,7 +150,19 @@ The pass order is deliberate:
 
 There is no undefined-name pass. Imports, external names, unknown calls, arbitrary receivers and ambiguous local references are deliberately left alone because the local model cannot prove them wrong. Type checking, overload resolution, ownership and borrow checking are outside the extension.
 
-The VS Code adapter creates one `createDiagnosticCollection('nirqoba')`, analyses open, changed and saved Nirqoba documents, and deletes a document's diagnostics when it closes. Existing open documents are analysed once at activation. No timers, workers, caches or debounce delays are used.
+The VS Code adapter creates one `createDiagnosticCollection('nirqoba')`, analyses open, changed and saved Nirqoba documents, and deletes a document's diagnostics when it closes. Existing open documents are analysed once at activation.
+
+### Per-document analysis cache
+
+`src/documentState.js` owns a module-level `WeakMap` keyed by the VS Code document object. Each entry stores the document version, text, built symbol index and optional diagnostics. `getDocumentAnalysis(document)` validates the entry by numeric `document.version`; for unversioned documents it compares `getText()` with the cached text. A mismatch rebuilds the entry. `getDocumentDiagnostics(document)` calls `diagnoseIndex` on the cached index, so structural and symbol diagnostics share the same analysis as navigation.
+
+Lifecycle rules are explicit:
+
+- `onDidChangeTextDocument` invalidates the document state before refreshing diagnostics, so stale navigation, references, rename edits or diagnostics cannot be served for the new version.
+- `onDidSaveTextDocument` reuses the valid cached state and republishes diagnostics; no reanalysis is needed for an unchanged version.
+- `onDidCloseTextDocument` invalidates the entry and deletes the document's diagnostics collection entry.
+- `WeakMap` keys are not enumerable, and close explicitly removes state, so closed documents are not retained. There is no content-keyed or unbounded global cache.
+- Diagnostics refresh synchronously. There are no timers, background workers or debounce delays.
 
 ## Navigation operations
 
@@ -153,7 +171,7 @@ The VS Code adapter creates one `createDiagnosticCollection('nirqoba')`, analyse
 - `prepareRename(index, offset)` returns a rename target only for a unique, supported local declaration. Module names return nothing.
 - `getRenameRanges(index, offset, newName)` validates the identifier against Nirqoba lexical rules and bundled reserved names, rejects conflicts in the same scope, rejects unresolved occurrences that could refer to the symbol, and rejects names shadowed by a local binding at a verified call site. It returns exact ranges for the declaration and references.
 
-Each extension provider builds one index for its operation. There is no document cache: a 3,000-line file is fast enough to index on demand, and caching would add invalidation rules without a measured need.
+Extension providers obtain their index from `getDocumentAnalysis(document)`, so outline, definition, references and rename on the same document version share one build. Completion uses a cached index when present for `self.`, local-type and imported-module suggestions; the text-only path remains the fallback and produces the same entries and order.
 
 ## Malformed input
 
@@ -180,7 +198,7 @@ The parser itself only keeps the outline useful while the user types; it does no
 | `none` | declaration names, unknown member access | no suggestions |
 | `all` | ordinary expression positions | all 137 static entries |
 
-`self.` and type positions parse declarations from the current document. `self.` finds the innermost enclosing container and lists that container's fields and methods. Type positions add local struct, class, interface, enum and type-alias names after the bundled types, with duplicate labels removed. Import positions add aliases or module names already imported by the document. Other member menus are receiver-filtered from the bundled API tables. Unknown receivers return no suggestions instead of keyword noise.
+`self.` and type positions read declarations from the current document, using the provided cached index when available. `self.` finds the innermost enclosing container and lists that container's fields and methods. Type positions add local struct, class, interface, enum and type-alias names after the bundled types, with duplicate labels removed. Import positions add aliases or module names already imported by the document. Other member menus are receiver-filtered from the bundled API tables. Unknown receivers return no suggestions instead of keyword noise.
 
 ## Hover
 
