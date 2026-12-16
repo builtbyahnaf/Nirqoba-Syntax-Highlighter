@@ -2,6 +2,43 @@
 
 All notable changes to the Nirqoba VS Code extension are recorded here.
 
+## [0.6.0] - 2026-12-16
+
+### Added
+
+- `src/documentState.js`, a versioned `WeakMap` per-document cache that stores one built symbol index and optional diagnostics. Numeric `document.version` is authoritative; unversioned documents compare current text.
+- Explicit cache invalidation before change refreshes and on document close. Close also deletes the document's diagnostics collection entry; closed documents are not retained and there is no unbounded global cache.
+- `diagnoseIndex(index)` in `src/diagnostics.js` so diagnostics run over an existing cached index without re-tokenizing or re-indexing.
+- Optional cached-index completion context and local-type/import suggestions in `src/languageService.js`; the text-only path remains compatible.
+- `scripts/performance-benchmark.js` for tokenization, parsing, indexing, definition, references, rename, structural diagnostics, symbol diagnostics, full diagnostics, completion context, completion entries and hover across six generated workloads.
+- `scripts/cache-benchmark.js` for uncached versus cached provider sequences on medium and large documents.
+- `scripts/differential.js` and `test/snapshots/v0.5.0-differential.json` to record exact v0.5.0 outputs and guard them with `test/differential.test.js`.
+- `test/optimization.test.js` for scope/record lookup parity, tokenizer edge cases, parser field cleanup, cached completion parity and shared-index diagnostics.
+
+### Changed
+
+- The VS Code adapter now reuses the versioned per-document index and diagnostics for diagnostics, outline, definition, references, rename and cached completion. Diagnostics reproduce on save without reanalysis and clear on close.
+- `src/symbolIndex.js` builds scope interval segments for binary-search `scopeAt` lookup, child/root name maps, sorted declaration selection records and shared duplicate groups.
+- `src/parser.js` uses a boundary map for bracket matches instead of temporary `_open`/`_close` symbol fields, exposes `bracketMatches` for index reuse, and shares the tokenizer's code-token and match data with the symbol index.
+- Parser and index scanning share local declaration and parameter type/binding passes; unused helper paths were removed.
+- Diagnostic passes reuse shared duplicate groups and index lookups, with one `scopeAt` lookup for `self` and an `isAngleCloseRun` helper for angle-bracket runs.
+- Version is now `0.6.0`.
+
+### Performance
+
+- `src/parser.js`: direct character-dispatch tokenizer with `indexOf` comment/literal scanning, first-character operator lookup, single-slice identifier values and exact CRLF/escape line tracking.
+- `src/symbolIndex.js`: replaced full-tree `scopeAt` scans with interval segments, removed redundant reference sorting and parent-ambiguity walks while preserving source order, and reused precomputed name maps and declaration offsets.
+- Paired five-round medians on a reproduced clean v0.5.0 baseline (same script and machine): large 18,001-line index construction fell from 260.97 ms to 30.19 ms and full diagnostics from 248.49 ms to 37.55 ms; medium full diagnostics fell from 11.82 ms to 5.04 ms; declaration-heavy full diagnostics fell from 23.43 ms to 5.90 ms.
+- Cached provider sequence medians fell from 33.65 ms to 2.56 ms on medium (1,801 lines) and from 829.64 ms to 15.88 ms on large (9,001 lines); cached steady state was 0.049 ms and 0.279 ms. Structural diagnostics on large stayed effectively flat (2.33 ms to 2.36 ms); no speedup is claimed there.
+- All 135 v0.5.0 tests remain unchanged and no diagnostics were removed, weakened or added.
+
+### Validation
+
+- 154 tests pass, including 19 new cache, differential and optimization tests; the exact v0.5.0 differential snapshot compares tokens, symbols, index records, navigation, rename edits, diagnostics, completion and hover with no differences.
+- No runtime dependencies, network access, language server, compiler call, external process, background worker or telemetry added. Offline boundary tests include `src/documentState.js`.
+- Candidate VSIX installed in an isolated VS Code 1.146.0 profile: broken fixture showed 5 diagnostics (`NRQ2003`, `NRQ2001`, `NRQ1004`, `NRQ3001`, `NRQ1001`), the valid fixture showed 0, closing the broken file cleared its diagnostics from 5 to 0, definition resolved `area` to line 56, references returned 2, symbols returned 15, `memory.` returned 11 completions including `allocate`, hover returned the bundled signature, and rename returned 2 edits.
+- Large editor check on a generated 18,001-line, 400,433-byte document: 0 diagnostics before edits; definition, references, symbols, completion, hover and rename returned 1,000 references/edits and 2,001 top-level symbols; inserting a duplicate `compute_0` declaration produced `NRQ2001` in about 59 ms and reverting cleared it; cached definitions completed in a few milliseconds.
+
 ## [0.5.0] - 2026-12-14
 
 ### Added
