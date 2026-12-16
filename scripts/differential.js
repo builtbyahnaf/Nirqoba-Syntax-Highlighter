@@ -1,0 +1,415 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { tokenize, parseDocument } = require('../src/parser');
+const {
+  buildSymbolIndex,
+  resolveAtOffset,
+  getDefinition,
+  getReferences,
+  getRenameRanges,
+  prepareRename
+} = require('../src/symbolIndex');
+const { analyze, diagnoseStructural, diagnoseSymbols } = require('../src/diagnostics');
+const {
+  getCompletionContext,
+  completionEntriesForContext,
+  findDocumentationForLine
+} = require('../src/languageService');
+
+const root = path.join(__dirname, '..');
+const fixtureDir = path.join(root, 'test', 'fixtures');
+
+function rangeTuple(range) {
+  return [range.start.line, range.start.character, range.end.line, range.end.character];
+}
+
+function serializeSymbol(symbol) {
+  return {
+    name: symbol.name,
+    kind: symbol.kind,
+    detail: symbol.detail,
+    startOffset: symbol.startOffset,
+    endOffset: symbol.endOffset,
+    selectionOffset: symbol.selectionOffset,
+    selectionEndOffset: symbol.selectionEndOffset,
+    start: [symbol.start.line, symbol.start.character],
+    end: [symbol.end.line, symbol.end.character],
+    selection: [
+      symbol.selection.start.line,
+      symbol.selection.start.character,
+      symbol.selection.end.line,
+      symbol.selection.end.character
+    ],
+    startLine: symbol.startLine,
+    endLine: symbol.endLine,
+    selectionLine: symbol.selectionLine,
+    selectionCharacter: symbol.selectionCharacter,
+    children: symbol.children.map(serializeSymbol)
+  };
+}
+
+function serializeToken(token) {
+  return [
+    token.type,
+    token.value,
+    token.start,
+    token.end,
+    token.line,
+    token.column,
+    token.endLine,
+    token.endColumn
+  ];
+}
+
+function serializeDiagnostic(diagnostic) {
+  return {
+    code: diagnostic.code,
+    severity: diagnostic.severity,
+    category: diagnostic.category,
+    message: diagnostic.message,
+    range: rangeTuple(diagnostic.range),
+    relatedInformation: diagnostic.relatedInformation.map((info) => ({
+      message: info.message,
+      range: rangeTuple(info.range)
+    }))
+  };
+}
+
+function serializeRanges(ranges) {
+  return ranges.map(rangeTuple);
+}
+
+function serializeRename(index, offset, newName) {
+  try {
+    const result = getRenameRanges(index, offset, newName);
+    return { ranges: serializeRanges(result.ranges) };
+  } catch (error) {
+    return { error: error.message };
+  }
+}
+
+function serializeReferences(index, offset, includeDeclaration) {
+  const result = getReferences(index, offset, includeDeclaration);
+  return {
+    record: result.record ? result.record.id : null,
+    ranges: serializeRanges(result.ranges)
+  };
+}
+
+function serializeRecord(index, record) {
+  const sibling = (record.parent ? record.parent.children : index.roots).find(
+    (candidate) => candidate !== record && candidate.name !== record.name
+  );
+  return {
+    id: record.id,
+    name: record.name,
+    kind: record.kind,
+    documentId: record.documentId,
+    parent: record.parent ? record.parent.id : null,
+    scope: record.scope ? record.scope.id : null,
+    children: record.children.map((child) => child.id),
+    qualifiedName: record.qualifiedName,
+    visibility: record.visibility === undefined ? null : record.visibility,
+    ambiguous: record.ambiguous,
+    bindings: [...record.bindings].sort(),
+    declaration: {
+      startOffset: record.declaration.startOffset,
+      endOffset: record.declaration.endOffset,
+      range: rangeTuple(record.declaration.range)
+    },
+    selection: {
+      startOffset: record.selection.startOffset,
+      endOffset: record.selection.endOffset,
+      range: rangeTuple(record.selection.range)
+    },
+    references: record.references.map((reference) => ({
+      startOffset: reference.startOffset,
+      endOffset: reference.endOffset,
+      range: rangeTuple(reference.range)
+    })),
+    navigation: {
+      definition: (() => {
+        const result = getDefinition(index, record.selection.startOffset);
+        return result ? { record: result.record.id, range: rangeTuple(result.range) } : null;
+      })(),
+      references: serializeReferences(index, record.selection.startOffset, false),
+      referencesWithDeclaration: serializeReferences(index, record.selection.startOffset, true),
+      prepare: (() => {
+        const result = prepareRename(index, record.selection.startOffset);
+        return result ? { record: result.record.id, range: rangeTuple(result.range) } : null;
+      })(),
+      rename: serializeRename(index, record.selection.startOffset, 'renamed_symbol'),
+      renameReserved: serializeRename(index, record.selection.startOffset, 'int'),
+      renameConflict: sibling
+        ? serializeRename(index, record.selection.startOffset, sibling.name)
+        : null
+    }
+  };
+}
+
+function serializeIndex(index) {
+  const probes = [];
+  for (const token of index.codeTokens) {
+    if (token.type !== 'identifier') {
+      continue;
+    }
+    const resolved = resolveAtOffset(index, token.start);
+    const definition = getDefinition(index, token.start);
+    const prepared = prepareRename(index, token.start);
+    probes.push({
+      offset: token.start,
+      resolve: resolved
+        ? {
+            role: resolved.role,
+            record: resolved.record.id,
+            token: resolved.token ? resolved.token.start : null
+          }
+        : null,
+      definition: definition ? definition.record.id : null,
+      prepare: prepared ? prepared.record.id : null
+    });
+  }
+
+  return {
+    documentId: index.documentId,
+    records: index.records.map((record) => serializeRecord(index, record)),
+    roots: index.roots.map((record) => record.id),
+    moduleRecord: index.moduleRecord ? index.moduleRecord.id : null,
+    declarationByOffset: [...index.declarationByOffset.entries()]
+      .sort((left, right) => left[0] - right[0])
+      .map(([offset, record]) => [offset, record.id]),
+    rootBindings: [...index.rootBindings].sort(),
+    tokenIndexByStart: [...index.tokenIndexByStart.entries()].sort((left, right) => left[0] - right[0]),
+    typeContexts: [...index.typeContexts].sort((left, right) => left - right),
+    referenceTokens: index.referenceTokens.map((entry) => [
+      entry.start,
+      entry.end,
+      entry.record.id
+    ]),
+    referenceByStart: [...index.referenceByStart.entries()]
+      .sort((left, right) => left[0] - right[0])
+      .map(([offset, entry]) => [offset, entry.record.id]),
+    fieldLabelTargets: [...index.fieldLabelTargets.entries()]
+      .sort((left, right) => left[0] - right[0])
+      .map(([offset, record]) => [offset, record.id]),
+    probes
+  };
+}
+
+function serializeLanguageService(text) {
+  const prefixes = ['', 'let ', 'import ', 'memory.', 'value as ', 'int function ', 'self.'];
+  const contexts = prefixes.map((prefix) => {
+    const context = getCompletionContext(text, prefix, prefix.length, 0);
+    return {
+      prefix,
+      kind: context.kind,
+      members: context.members ? context.members.map((entry) => entry.label) : null
+    };
+  });
+  const entries = {};
+  for (const prefix of ['let ', 'import ', 'memory.', '']) {
+    const context = getCompletionContext(text, prefix, prefix.length, 0);
+    entries[prefix] = completionEntriesForContext(context, text).map((entry) => entry.label);
+  }
+  const hoverLines = ['memory.allocate<Cell>(4);', 'int function area(Shape s) {', 'unknown.member'];
+  return {
+    contexts,
+    entries,
+    hover: hoverLines.map((line) => {
+      const doc = findDocumentationForLine(line, Math.min(8, line.length));
+      return doc ? doc.label : null;
+    })
+  };
+}
+
+function buildSource(units) {
+  const parts = ['module differential;', ''];
+  for (let index = 0; index < units; index += 1) {
+    parts.push(`struct Item${index}<T> {`);
+    parts.push(`    public int field_${index};`);
+    parts.push('    public list.List<string_owned> values;');
+    parts.push('}');
+    parts.push('');
+    parts.push(`int function compute_${index}(int value) {`);
+    parts.push('    var int total = 0;');
+    parts.push('    let string label = "item { [ (";');
+    parts.push('    if (value > 0) {');
+    parts.push('        total += value;');
+    parts.push('    }');
+    if (index > 0) {
+      parts.push('    total += compute_0(value);');
+    }
+    parts.push('    return total;');
+    parts.push('}');
+    parts.push('');
+  }
+  return parts.join('\n');
+}
+
+const SYNTHETIC = {
+  navigation: [
+    'module app;',
+    '',
+    'type Handle = ptr void;',
+    '',
+    'struct Point {',
+    '    public int x;',
+    '}',
+    '',
+    'class Counter {',
+    '    private int count;',
+    '    public int function next() {',
+    '        self.count = self.count + 1;',
+    '        return self.count;',
+    '    }',
+    '    public int function run() {',
+    '        return self.next();',
+    '    }',
+    '}',
+    '',
+    'enum Shape {',
+    '    Circle(int radius),',
+    '    Point',
+    '}',
+    '',
+    'interface Sized {',
+    '    int function size();',
+    '}',
+    '',
+    'impl Sized for Point {',
+    '    int function size() {',
+    '        return size();',
+    '    }',
+    '}',
+    '',
+    'int function make(Point p) {',
+    '    let Handle h = 0 as Handle;',
+    '    let Counter c = Counter { count: 1 };',
+    '    return c.run();',
+    '}',
+    '',
+    'int function main() {',
+    '    let Shape s = Shape.Circle(1);',
+    '    let app.Point p = Point { x: 1 };',
+    '    return make(Point { x: 2 });',
+    '}'
+  ].join('\n'),
+  scopes: [
+    'module scopes;',
+    'int function target() { return 1; }',
+    'int function outer(int arg) {',
+    '    int function target() { return arg; }',
+    '    struct Inner { public int value; }',
+    '    let int local = target();',
+    '    return local;',
+    '}',
+    'int function main() {',
+    '    let int target = 0;',
+    '    return target + outer(1);',
+    '}'
+  ].join('\n'),
+  duplicates: [
+    'module duplicates;',
+    'int function dup() { return 1; }',
+    'int function dup() { return 2; }',
+    'class First { public int function next() { return 1; } }',
+    'class Second { public int function next() { return 2; } }',
+    'int function main() { return dup(); }'
+  ].join('\n'),
+  malformed: [
+    'module malformed;',
+    'struct Broken {',
+    '    public int value;',
+    'int function broken() {',
+    '    let string text = "unterminated;',
+    '    let int x = ([)];',
+    '    impl Missing {',
+    'type Handle;',
+    'struct Box<T {',
+    '    public int item;',
+    '}',
+    'int function self_user() { return self.value; }'
+  ].join('\n'),
+  generics: [
+    'module generics;',
+    'struct Box<T> { public int value; }',
+    'struct Pair { public Box<Box<int>> nested; }',
+    'type Entries = list.List<Result<int, string>>;',
+    'int function use(Box<Box<int>> value) { return 0; }'
+  ].join('\n'),
+  crlf: [
+    'module crlf;',
+    'struct Record {',
+    '    public int value;',
+    '}',
+    'int function main() {',
+    '    let Record r = Record { value: 1 };',
+    '    return r.value;',
+    '}'
+  ].join('\r\n'),
+  large: buildSource(20)
+};
+
+function buildSnapshot() {
+  const inputs = {};
+  for (const file of fs.readdirSync(fixtureDir).filter((name) => name.endsWith('.nrqba')).sort()) {
+    inputs[`fixture:${file}`] = fs.readFileSync(path.join(fixtureDir, file), 'utf8');
+  }
+  for (const [name, text] of Object.entries(SYNTHETIC)) {
+    inputs[`synthetic:${name}`] = text;
+  }
+
+  const snapshot = {};
+  for (const [name, text] of Object.entries(inputs)) {
+    const documentId = `file:///differential/${name.replace(/[^A-Za-z0-9_.-]/g, '_')}.nrqba`;
+    const tokens = tokenize(text);
+    const parsed = parseDocument(text);
+    const index = buildSymbolIndex(text, { documentId });
+    snapshot[name] = {
+      bytes: text.length,
+      lines: text.split('\n').length,
+      tokens: tokens.map(serializeToken),
+      parsed: {
+        codeTokens: parsed.codeTokens.map(serializeToken),
+        symbols: parsed.symbols.map(serializeSymbol)
+      },
+      index: serializeIndex(index),
+      diagnostics: analyze(text, { documentId }).map(serializeDiagnostic),
+      structural: diagnoseStructural(index).map(serializeDiagnostic),
+      symbols: diagnoseSymbols(index).map(serializeDiagnostic),
+      languageService: serializeLanguageService(text)
+    };
+  }
+  return snapshot;
+}
+
+function main() {
+  const mode = process.argv[2];
+  const target = process.argv[3] || path.join(root, 'test', 'snapshots', 'v0.5.0-differential.json');
+  const snapshot = buildSnapshot();
+
+  if (mode === '--write') {
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, `${JSON.stringify(snapshot)}\n`);
+    console.log(`wrote ${target}`);
+    return;
+  }
+
+  if (mode === '--check') {
+    const expected = JSON.parse(fs.readFileSync(target, 'utf8'));
+    const assert = require('node:assert/strict');
+    assert.deepStrictEqual(snapshot, expected);
+    console.log(`differential snapshot matches ${target}`);
+    return;
+  }
+
+  console.log(JSON.stringify(snapshot));
+}
+
+if (require.main === module) {
+  main();
+}
+
+module.exports = { buildSnapshot };
