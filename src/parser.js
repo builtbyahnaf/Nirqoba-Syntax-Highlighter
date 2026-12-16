@@ -8,6 +8,16 @@ const MULTI_CHAR_OPERATORS = [
 ];
 
 const SINGLE_CHAR_PUNCTUATION = new Set('{}[](),;:.@?+-*/%&|^~!=<>#');
+const MULTI_CHAR_BY_FIRST = new Map();
+for (const candidate of MULTI_CHAR_OPERATORS) {
+  const first = candidate[0];
+  const list = MULTI_CHAR_BY_FIRST.get(first);
+  if (list) {
+    list.push(candidate);
+  } else {
+    MULTI_CHAR_BY_FIRST.set(first, [candidate]);
+  }
+}
 
 const TYPE_DECLARATIONS = new Set(['struct', 'class', 'interface', 'enum', 'type']);
 const CONTAINER_KINDS = new Set(['struct', 'class', 'interface', 'enum', 'impl']);
@@ -36,20 +46,10 @@ function tokenize(text) {
   let line = 0;
   let lineStart = 0;
 
-  function advanceTo(target) {
-    while (index < target && index < length) {
-      if (text.charCodeAt(index) === 10) {
-        line += 1;
-        lineStart = index + 1;
-      }
-      index += 1;
-    }
-  }
-
-  function push(type, start, startLine, startColumn) {
+  function push(type, start, startLine, startColumn, value) {
     tokens.push({
       type,
-      value: text.slice(start, index),
+      value: value === undefined ? text.slice(start, index) : value,
       start,
       end: index,
       line: startLine,
@@ -60,10 +60,21 @@ function tokenize(text) {
   }
 
   while (index < length) {
-    const code = text.charCodeAt(index);
+    let code = text.charCodeAt(index);
 
     if (code === 32 || code === 9 || code === 13 || code === 10) {
-      advanceTo(index + 1);
+      while (index < length) {
+        code = text.charCodeAt(index);
+        if (code === 10) {
+          line += 1;
+          index += 1;
+          lineStart = index;
+        } else if (code === 32 || code === 9 || code === 13) {
+          index += 1;
+        } else {
+          break;
+        }
+      }
       continue;
     }
 
@@ -73,43 +84,46 @@ function tokenize(text) {
     const nextCode = text.charCodeAt(index + 1);
 
     if (code === 47 && nextCode === 47) {
-      advanceTo(index + 2);
-      while (index < length && text.charCodeAt(index) !== 10) {
-        advanceTo(index + 1);
-      }
+      const newline = text.indexOf('\n', index + 2);
+      index = newline === -1 ? length : newline;
       push('comment', start, startLine, startColumn);
       continue;
     }
 
     if (code === 47 && nextCode === 42) {
-      advanceTo(index + 2);
-      while (index < length) {
-        if (text.charCodeAt(index) === 42 && text.charCodeAt(index + 1) === 47) {
-          advanceTo(index + 2);
-          break;
-        }
-        advanceTo(index + 1);
+      const close = text.indexOf('*/', index + 2);
+      const end = close === -1 ? length : close + 2;
+      let newline = text.indexOf('\n', index);
+      while (newline !== -1 && newline < end) {
+        line += 1;
+        lineStart = newline + 1;
+        newline = text.indexOf('\n', newline + 1);
       }
+      index = end;
       push('comment', start, startLine, startColumn);
       continue;
     }
 
     if (code === 34 || code === 39) {
       const quote = code;
-      advanceTo(index + 1);
+      index += 1;
 
       while (index < length) {
         const current = text.charCodeAt(index);
 
         if (current === 92) {
-          advanceTo(Math.min(index + 2, length));
+          if (index + 1 < length && text.charCodeAt(index + 1) === 10) {
+            line += 1;
+            lineStart = index + 2;
+          }
+          index = Math.min(index + 2, length);
         } else if (current === quote) {
-          advanceTo(index + 1);
+          index += 1;
           break;
         } else if (current === 10) {
           break;
         } else {
-          advanceTo(index + 1);
+          index += 1;
         }
       }
 
@@ -118,26 +132,32 @@ function tokenize(text) {
     }
 
     if (isIdentifierStart(code)) {
-      advanceTo(index + 1);
+      index += 1;
       while (index < length && isIdentifierPart(text.charCodeAt(index))) {
-        advanceTo(index + 1);
+        index += 1;
       }
       const value = text.slice(start, index);
-      push(KEYWORDS.has(value) ? 'keyword' : 'identifier', start, startLine, startColumn);
+      push(
+        KEYWORDS.has(value) ? 'keyword' : 'identifier',
+        start,
+        startLine,
+        startColumn,
+        value
+      );
       continue;
     }
 
     if (isDigit(code)) {
-      advanceTo(index + 1);
+      index += 1;
       while (index < length) {
         const current = text.charCodeAt(index);
         if (isIdentifierPart(current) || current === 46) {
-          advanceTo(index + 1);
+          index += 1;
         } else if (
           (text.charCodeAt(index - 1) === 101 || text.charCodeAt(index - 1) === 69) &&
           (current === 43 || current === 45)
         ) {
-          advanceTo(index + 1);
+          index += 1;
         } else {
           break;
         }
@@ -146,28 +166,25 @@ function tokenize(text) {
       continue;
     }
 
+    const character = text[index];
+    const candidates = MULTI_CHAR_BY_FIRST.get(character);
     let operator = null;
-    for (const candidate of MULTI_CHAR_OPERATORS) {
-      if (text.startsWith(candidate, index)) {
-        operator = candidate;
-        break;
+    if (candidates) {
+      for (const candidate of candidates) {
+        if (text.startsWith(candidate, index)) {
+          operator = candidate;
+          break;
+        }
       }
     }
 
     if (operator) {
-      advanceTo(index + operator.length);
+      index += operator.length;
       push('punctuation', start, startLine, startColumn);
       continue;
     }
 
-    const character = text[index];
-    if (SINGLE_CHAR_PUNCTUATION.has(character)) {
-      advanceTo(index + 1);
-      push('punctuation', start, startLine, startColumn);
-      continue;
-    }
-
-    advanceTo(index + 1);
+    index += 1;
     push('punctuation', start, startLine, startColumn);
   }
 
@@ -301,9 +318,7 @@ function makeSymbol(name, kind, startToken, endToken, selectionStart, selectionE
     endLine: endToken.endLine,
     selectionLine: selectionStart.line,
     selectionCharacter: selectionStart.column,
-    children: [],
-    _open: -1,
-    _close: -1
+    children: []
   };
 }
 
@@ -327,7 +342,7 @@ function parseModule(tokens, index, start) {
   return makeSymbol(nameToken.value, 'module', tokens[start], tokens[end], nameToken, nameToken);
 }
 
-function parseTypeDeclaration(tokens, matches, index, start, keyword) {
+function parseTypeDeclaration(tokens, matches, index, start, keyword, boundaries) {
   const nameToken = tokens[index + 1];
   if (!nameToken || nameToken.type !== 'identifier') {
     return undefined;
@@ -356,8 +371,9 @@ function parseTypeDeclaration(tokens, matches, index, start, keyword) {
     nameToken,
     nameToken
   );
-  symbol._open = terminator.open;
-  symbol._close = terminator.close;
+  if (keyword !== 'interface') {
+    boundaries.set(symbol, { open: terminator.open, close: terminator.close });
+  }
   return symbol;
 }
 
@@ -405,7 +421,7 @@ function parseImpl(tokens, matches, index, start) {
 
   const name = `${renderTokens(interfaceTokens)} for ${renderTokens(targetTokens)}`;
   const endToken = tokens[Math.max(forIndex + 1, terminator.end)];
-  const symbol = makeSymbol(
+  return makeSymbol(
     name,
     'impl',
     tokens[start],
@@ -413,9 +429,6 @@ function parseImpl(tokens, matches, index, start) {
     interfaceTokens[0],
     targetTokens[targetTokens.length - 1]
   );
-  symbol._open = terminator.open;
-  symbol._close = terminator.close;
-  return symbol;
 }
 
 function parseFunction(tokens, matches, index, start) {
@@ -443,7 +456,7 @@ function parseFunction(tokens, matches, index, start) {
   }
 
   const terminator = findTerminator(tokens, matches, searchFrom);
-  const symbol = makeSymbol(
+  return makeSymbol(
     nameToken.value,
     'function',
     tokens[start],
@@ -451,12 +464,9 @@ function parseFunction(tokens, matches, index, start) {
     nameToken,
     nameToken
   );
-  symbol._open = terminator.open;
-  symbol._close = terminator.close;
-  return symbol;
 }
 
-function parseDeclarations(tokens, matches) {
+function parseDeclarations(tokens, matches, boundaries) {
   const declarations = [];
 
   for (let index = 0; index < tokens.length; index += 1) {
@@ -471,7 +481,7 @@ function parseDeclarations(tokens, matches) {
     if (token.value === 'module') {
       symbol = parseModule(tokens, index, start);
     } else if (TYPE_DECLARATIONS.has(token.value)) {
-      symbol = parseTypeDeclaration(tokens, matches, index, start, token.value);
+      symbol = parseTypeDeclaration(tokens, matches, index, start, token.value, boundaries);
     } else if (token.value === 'impl') {
       symbol = parseImpl(tokens, matches, index, start);
     } else if (token.value === 'function') {
@@ -550,12 +560,11 @@ function addFieldMember(container, statement, semicolon) {
   );
 }
 
-function addStructMembers(container, tokens) {
-  const close = container._close;
+function addStructMembers(container, tokens, open, close) {
   let depth = 0;
-  let statementStartIndex = container._open + 1;
+  let statementStartIndex = open + 1;
 
-  for (let index = container._open + 1; index <= close; index += 1) {
+  for (let index = open + 1; index <= close; index += 1) {
     const token = tokens[index];
 
     if (token.value === '{' && depth === 0) {
@@ -586,9 +595,8 @@ function addStructMembers(container, tokens) {
   }
 }
 
-function addEnumMembers(container, tokens, matches) {
-  const close = container._close;
-  let index = container._open + 1;
+function addEnumMembers(container, tokens, matches, open, close) {
+  let index = open + 1;
 
   while (index <= close) {
     const token = tokens[index];
@@ -630,19 +638,12 @@ function sortSymbols(symbols) {
   return symbols;
 }
 
-function cleanup(symbols) {
-  for (const symbol of symbols) {
-    delete symbol._open;
-    delete symbol._close;
-    cleanup(symbol.children);
-  }
-}
-
 function parseTokens(allTokens) {
   const tokens = allTokens.filter((token) => token.type !== 'comment');
   const matches = matchBrackets(tokens);
+  const boundaries = new Map();
 
-  const declarations = parseDeclarations(tokens, matches);
+  const declarations = parseDeclarations(tokens, matches, boundaries);
   const roots = buildHierarchy(declarations);
 
   const containers = [];
@@ -657,20 +658,23 @@ function parseTokens(allTokens) {
   visit(roots);
 
   for (const container of containers) {
-    if (!MEMBER_CONTAINER_KINDS.has(container.kind) || container._open === -1) {
+    if (!MEMBER_CONTAINER_KINDS.has(container.kind)) {
+      continue;
+    }
+    const boundary = boundaries.get(container);
+    if (!boundary || boundary.open === -1) {
       continue;
     }
 
     if (container.kind === 'enum') {
-      addEnumMembers(container, tokens, matches);
+      addEnumMembers(container, tokens, matches, boundary.open, boundary.close);
     } else {
-      addStructMembers(container, tokens);
+      addStructMembers(container, tokens, boundary.open, boundary.close);
     }
   }
 
   sortSymbols(roots);
-  cleanup(roots);
-  return { tokens: allTokens, codeTokens: tokens, symbols: roots };
+  return { tokens: allTokens, codeTokens: tokens, symbols: roots, bracketMatches: matches };
 }
 
 function parseDocument(text) {
