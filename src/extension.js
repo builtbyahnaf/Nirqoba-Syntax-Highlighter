@@ -134,7 +134,7 @@ function positionOffset(document, position) {
 }
 
 
-function toDocumentSymbol(symbol) {
+function createDocumentSymbol(symbol) {
   const range = new vscode.Range(
     symbol.start.line,
     symbol.start.character,
@@ -148,16 +148,32 @@ function toDocumentSymbol(symbol) {
     symbol.selection.end.character
   );
 
-  const item = new vscode.DocumentSymbol(
+  return new vscode.DocumentSymbol(
     symbol.name,
     symbol.detail,
     SYMBOL_KINDS[symbol.kind] || vscode.SymbolKind.Variable,
     range,
     selectionRange
   );
+}
 
-  item.children = symbol.children.map((child) => toDocumentSymbol(child));
-  return item;
+function toDocumentSymbol(symbol) {
+  const root = createDocumentSymbol(symbol);
+  const stack = [{ symbol, item: root }];
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (entry.symbol.children.length === 0) {
+      continue;
+    }
+    const children = [];
+    for (const child of entry.symbol.children) {
+      const childItem = createDocumentSymbol(child);
+      children.push(childItem);
+      stack.push({ symbol: child, item: childItem });
+    }
+    entry.item.children = children;
+  }
+  return root;
 }
 
 class NirqobaDocumentSymbolProvider {

@@ -1375,3 +1375,29 @@ test('closed documents release their cache state and reopen fresh', () => {
     1
   );
 });
+
+test('document symbol provider handles deeply nested declarations iteratively', () => {
+  const registration = registrations.find((entry) => entry.type === 'symbols');
+  const depth = 2000;
+  const lines = ['module deep;'];
+  for (let level = 0; level < depth; level += 1) {
+    lines.push(`struct S${level} {`);
+  }
+  lines.push('public int value;');
+  for (let level = 0; level < depth; level += 1) {
+    lines.push('}');
+  }
+
+  let symbols;
+  assert.doesNotThrow(() => {
+    symbols = registration.provider.provideDocumentSymbols(makeDocument(lines.join('\n')));
+  });
+  const root = symbols.find((symbol) => symbol.name === 'S0');
+  assert.ok(root);
+  let current = root;
+  for (let level = 1; level < depth; level += 1) {
+    current = current.children[0];
+    assert.equal(current.name, `S${level}`);
+  }
+  assert.ok(current.children.some((child) => child.name === 'value'));
+});
