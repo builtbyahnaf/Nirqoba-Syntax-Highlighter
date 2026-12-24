@@ -255,6 +255,183 @@ test('quick fixes skip unsupported diagnostics and accept diagnostic code object
   assert.equal(fixes[0].title, "Remove duplicate visibility modifier 'public'");
 });
 
+test('quick fixes handle overlapping diagnostics and adjacent edits deterministically', () => {
+  const overlapText = 'module app;\nowned borrow;';
+  const overlay = fixesFor(overlapText);
+  assert.deepEqual(
+    overlay.diagnostics.map((diagnostic) => diagnostic.code),
+    ['NRQ1016', 'NRQ1017']
+  );
+  assert.deepEqual(overlay.diagnostics[0].range, overlay.diagnostics[1].range);
+  assert.equal(overlay.fixes.length, 1);
+  assert.equal(overlay.fixes[0].code, 'NRQ1017');
+  assert.equal(applyEdits(overlapText, overlay.fixes[0].edits), 'module app;\nowned;');
+
+  const duplicateDiagnostics = buildQuickFixes(overlay.index, [
+    overlay.diagnostics[1],
+    overlay.diagnostics[1],
+    overlay.diagnostics[1]
+  ]);
+  assert.equal(duplicateDiagnostics.length, 1);
+  assert.equal(duplicateDiagnostics[0].title, "Remove conflicting ownership qualifier 'borrow'");
+
+  const adjacentText = 'module app;\nint function pair(int first, , , int second) { return first; }';
+  const adjacent = fixesFor(adjacentText);
+  assert.deepEqual(
+    adjacent.diagnostics.map((diagnostic) => diagnostic.code),
+    ['NRQ1012', 'NRQ1012']
+  );
+  assert.equal(adjacent.fixes.length, 2);
+  assert.deepEqual(
+    adjacent.fixes.map((fix) => fix.title),
+    ["Remove unexpected ','", "Remove unexpected ','"]
+  );
+  const combined = applyEdits(
+    adjacentText,
+    adjacent.fixes.flatMap((fix) => fix.edits)
+  );
+  assert.equal(
+    combined,
+    'module app;\nint function pair(int first, int second) { return first; }'
+  );
+  assert.deepEqual(analyze(combined), []);
+
+  const mixedText = [
+    'module app;',
+    'int function dup() { return 1; }',
+    'int function dup() { return 2; }',
+    'public public int function value() { return 1; }'
+  ].join('\n');
+  const mixed = fixesFor(mixedText);
+  assert.deepEqual(
+    mixed.diagnostics.map((diagnostic) => diagnostic.code),
+    ['NRQ2001', 'NRQ1009']
+  );
+  assert.equal(mixed.fixes.length, 1);
+  assert.equal(mixed.fixes[0].code, 'NRQ1009');
+});
+
+test('quick fixes respect nested scopes and multiline declarations', () => {
+  const nestedText = [
+    'module app;',
+    'void function outer() {',
+    '    void function inner() {',
+    '        public let int hidden = 1;',
+    '    }',
+    '    protected int visible = 2;',
+    '}'
+  ].join('\n');
+  const nested = fixesFor(nestedText);
+  assert.deepEqual(
+    nested.diagnostics.map((diagnostic) => diagnostic.code),
+    ['NRQ2014', 'NRQ2014']
+  );
+  assert.equal(nested.fixes.length, 2);
+  const nestedFixed = applyEdits(
+    nestedText,
+    nested.fixes.flatMap((fix) => fix.edits)
+  );
+  assert.equal(
+    nestedFixed,
+    [
+      'module app;',
+      'void function outer() {',
+      '    void function inner() {',
+      '        let int hidden = 1;',
+      '    }',
+      '    int visible = 2;',
+      '}'
+    ].join('\n')
+  );
+  assert.deepEqual(analyze(nestedFixed), []);
+
+  const multilineParams = [
+    'module app;',
+    'int function multi(',
+    '    ,',
+    '    int first',
+    ') { return first; }'
+  ].join('\n');
+  const paramFix = singleFix(multilineParams, 'NRQ1012');
+  assert.equal(paramFix.diagnostic.range.start.line, 2);
+  assert.equal(
+    applyEdits(multilineParams, paramFix.fix.edits),
+    [
+      'module app;',
+      'int function multi(',
+      '   ',
+      '    int first',
+      ') { return first; }'
+    ].join('\n')
+  );
+  assert.deepEqual(
+    analyze(applyEdits(multilineParams, paramFix.fix.edits)),
+    []
+  );
+
+  const multilineVisibility = [
+    'module app;',
+    'public',
+    '',
+    'public int function value() { return 1; }'
+  ].join('\n');
+  const visibilityFix = singleFix(multilineVisibility, 'NRQ1009');
+  assert.equal(visibilityFix.diagnostic.range.start.line, 3);
+  assert.equal(
+    applyEdits(multilineVisibility, visibilityFix.fix.edits),
+    ['module app;', 'public', '', 'int function value() { return 1; }'].join('\n')
+  );
+
+  const multilineTrait = [
+    'module app;',
+    'trait Named<',
+    '    T',
+    '> {',
+    '    string function name(',
+    '        T value',
+    '    );',
+    '}'
+  ].join('\n');
+  const traitFix = singleFix(multilineTrait, 'NRQ1007');
+  assert.equal(traitFix.fix.title, "Replace 'trait' with 'interface'");
+  const traitFixed = applyEdits(multilineTrait, traitFix.fix.edits);
+  assert.equal(traitFixed, multilineTrait.replace('trait', 'interface'));
+  assert.deepEqual(analyze(traitFixed), []);
+});
+
+test('quick fixes ignore keywords in comments and strings', () => {
+  const inertText = [
+    'module app;',
+    '// public public int function value() { return 1; }',
+    'const string TEXT = "public public trait T { string function name(); }";',
+    'void function f() {',
+    '    /* register let int x = 1; */',
+    '    let string comment_like = "var register int y = 0;";',
+    '    /* owned shared ptr int p = nullptr; */',
+    '}'
+  ].join('\n');
+  const inert = fixesFor(inertText);
+  assert.deepEqual(inert.diagnostics, []);
+  assert.deepEqual(inert.fixes, []);
+
+  const commentAdjacent = [
+    'module app;',
+    'public /* keep */ public int function value() { return 1; }'
+  ].join('\n');
+  const commentFix = singleFix(commentAdjacent, 'NRQ1009');
+  assert.equal(commentFix.diagnostic.range.start.character, 18);
+  assert.equal(
+    applyEdits(commentAdjacent, commentFix.fix.edits),
+    'module app;\npublic /* keep */ int function value() { return 1; }'
+  );
+
+  const commentKeepsRegisterAmbiguous =
+    'module app;\nint function main() {\n    var /* keep */ register int i = 0;\n    return i;\n}';
+  const ambiguous = fixesFor(commentKeepsRegisterAmbiguous);
+  assert.deepEqual(ambiguous.diagnostics.map((diagnostic) => diagnostic.code), ['NRQ1014']);
+  assert.deepEqual(ambiguous.fixes, []);
+});
+
 test('repeated duplicate visibility fixes converge to clean source', () => {
   let text = 'module app;\npublic public public int function value() { return 1; }';
   const rounds = [];
