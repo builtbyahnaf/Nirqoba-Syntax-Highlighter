@@ -289,12 +289,165 @@ function diagnoseModuleAndImports(index) {
   return diagnostics;
 }
 
+function isCallingConvention(value) {
+  return (
+    value === '__stdcall' ||
+    value === '__cdecl' ||
+    value === '__fastcall' ||
+    value === '__vectorcall'
+  );
+}
+
+function mainReturnTypeTokens(index, record, nameIndex) {
+  const declStart = index.tokenIndexByStart.get(record.declaration.startOffset);
+  if (declStart === undefined) {
+    return undefined;
+  }
+  let functionIndex;
+  for (let cursor = nameIndex - 1; cursor >= declStart; cursor -= 1) {
+    if (index.codeTokens[cursor].value === 'function') {
+      functionIndex = cursor;
+      break;
+    }
+  }
+  if (functionIndex === undefined) {
+    return undefined;
+  }
+
+  const typeTokens = [];
+  let cursor = declStart;
+  while (cursor < functionIndex) {
+    const token = index.codeTokens[cursor];
+    if (token.value === '@') {
+      const nameToken = index.codeTokens[cursor + 1];
+      const openToken = index.codeTokens[cursor + 2];
+      if (nameToken && nameToken.type === 'identifier' && openToken && openToken.value === '(') {
+        const close = index.bracketMatches.get(cursor + 2);
+        if (close !== undefined && close < functionIndex) {
+          cursor = close + 1;
+          continue;
+        }
+      }
+      return undefined;
+    }
+    if (
+      token.value === 'public' ||
+      token.value === 'private' ||
+      token.value === 'protected' ||
+      token.value === 'static' ||
+      token.value === 'comptime' ||
+      token.value === 'async'
+    ) {
+      cursor += 1;
+      continue;
+    }
+    if (token.value === 'extern' || token.type === 'string' || isCallingConvention(token.value)) {
+      return undefined;
+    }
+    typeTokens.push(token);
+    cursor += 1;
+  }
+  return typeTokens;
+}
+
+function rangeSpanning(first, last) {
+  return {
+    start: { line: first.line, character: first.column },
+    end: { line: last.endLine, character: last.endColumn }
+  };
+}
+
+function mainHeaderIsExternalOrAnnotated(index, record, nameIndex) {
+  const declStart = index.tokenIndexByStart.get(record.declaration.startOffset);
+  if (declStart === undefined) {
+    return false;
+  }
+  for (let cursor = declStart; cursor < nameIndex; cursor += 1) {
+    const token = index.codeTokens[cursor];
+    if (
+      token.value === 'extern' ||
+      token.value === '@' ||
+      token.type === 'string' ||
+      isCallingConvention(token.value)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function diagnoseMainSignature(index) {
+  const diagnostics = [];
+
+  for (const record of index.records) {
+    if (record.kind !== 'function' || record.parent || record.name !== 'main') {
+      continue;
+    }
+    const nameIndex = index.tokenIndexByStart.get(record.selection.startOffset);
+    if (nameIndex === undefined) {
+      continue;
+    }
+    if (mainHeaderIsExternalOrAnnotated(index, record, nameIndex)) {
+      continue;
+    }
+    const paramsClose = parameterCloseIndex(index, record);
+    if (paramsClose === undefined) {
+      continue;
+    }
+    const paramsOpen = index.bracketMatches.get(paramsClose);
+    if (paramsOpen === undefined) {
+      continue;
+    }
+
+    let hasParameterTokens = false;
+    for (let cursor = paramsOpen + 1; cursor < paramsClose; cursor += 1) {
+      const token = index.codeTokens[cursor];
+      if (token.value !== ',') {
+        hasParameterTokens = true;
+        break;
+      }
+    }
+    if (hasParameterTokens) {
+      diagnostics.push(
+        makeDiagnostic(
+          'NRQ2021',
+          record.selection.range,
+          "Entry point 'main' must not declare parameters."
+        )
+      );
+    }
+
+    const returnTokens = mainReturnTypeTokens(index, record, nameIndex);
+    if (!returnTokens || returnTokens.length === 0) {
+      continue;
+    }
+    const validReturn =
+      returnTokens.length === 1 &&
+      (returnTokens[0].value === 'int' || returnTokens[0].value === 'void');
+    if (validReturn) {
+      continue;
+    }
+    const first = returnTokens[0];
+    const last = returnTokens[returnTokens.length - 1];
+    diagnostics.push(
+      makeDiagnostic(
+        'NRQ2021',
+        rangeSpanning(first, last),
+        "Entry point 'main' must return 'int' or 'void'."
+      )
+    );
+  }
+
+  return diagnostics;
+}
+
 function diagnoseDeclarationRules(index) {
   return [
     ...diagnoseVisibilityMisuse(index),
     ...diagnoseInterfaceMethodBodies(index),
     ...diagnoseRequiredMethodBodies(index),
-    ...diagnoseModuleAndImports(index)
+    ...diagnoseModuleAndImports(index),
+    ...diagnoseMainSignature(index)
   ];
 }
 
@@ -303,5 +456,6 @@ module.exports = {
   diagnoseVisibilityMisuse,
   diagnoseInterfaceMethodBodies,
   diagnoseRequiredMethodBodies,
-  diagnoseModuleAndImports
+  diagnoseModuleAndImports,
+  diagnoseMainSignature
 };
