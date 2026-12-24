@@ -15,7 +15,17 @@ const {
   getReferences,
   getRenameRanges
 } = require('../src/symbolIndex');
-const { analyze, diagnoseIndex, diagnoseDuplicates } = require('../src/diagnostics');
+const {
+  analyze,
+  diagnoseIndex,
+  diagnoseStructural,
+  diagnoseDuplicates
+} = require('../src/diagnostics');
+const {
+  getTokenFacts,
+  collectVisibilityContext,
+  statementBounds
+} = require('../src/diagnosticShared');
 const {
   getCompletionContext,
   completionEntriesForContext,
@@ -299,6 +309,140 @@ test('diagnostics share the prebuilt index and duplicate groups', () => {
   assert.deepEqual(diagnoseIndex(index), analyze(text, { documentId: 'file:///shared.nrqba' }));
   assert.ok(index.duplicateGroups instanceof Map);
   assert.deepEqual(diagnoseDuplicates(index), diagnoseDuplicates({ records: index.records, duplicateGroups: undefined }));
+});
+
+test('diagnostic token facts and visibility context are cached per index', () => {
+  const text = [
+    'module cached_facts;',
+    'import list;',
+    '/* public public trait T { */',
+    'const string TEXT = "register let int fake = 0;";',
+    'struct Holder<T> {',
+    '    public int field;',
+    '}',
+    'class Counter {',
+    '    private int count;',
+    '    public int function next() {',
+    '        var register int local = 0;',
+    '        let int a = self.count;',
+    '        let int b = 1;',
+    '        if (b > 0) {',
+    '            public int invalid = 1;',
+    '        }',
+    '        return self.count + local + a;',
+    '    }',
+    '}',
+    'void function mixed() {',
+    '    owned borrow;',
+    '    let fn(int) -> int callback = fn (x: int) -> int { return x; };',
+    '    public let int hidden = 0;',
+    '}',
+    'trait SignatureOnly {',
+    '    string function name();',
+    '}',
+    'impl<T> Holder<T> {',
+    '    public function value() -> int { return 1; }',
+    '}'
+  ].join('\n');
+  const index = buildSymbolIndex(text, { documentId: 'file:///cached-facts.nrqba' });
+
+  const facts = getTokenFacts(index);
+  assert.equal(getTokenFacts(index), facts);
+  assert.equal(facts.statementStart.length, index.codeTokens.length);
+  assert.equal(facts.depthBefore.length, index.codeTokens.length);
+  assert.equal(facts.statementBinding.length, index.codeTokens.length);
+  for (let cursor = 0; cursor < index.codeTokens.length; cursor += 1) {
+    assert.equal(facts.statementStart[cursor], statementBounds(index, cursor).start);
+  }
+
+  const tokens = index.codeTokens;
+  const keywordList = (predicate) => {
+    const result = [];
+    for (let cursor = 0; cursor < tokens.length; cursor += 1) {
+      if (tokens[cursor].type === 'keyword' && predicate(tokens[cursor].value)) {
+        result.push(cursor);
+      }
+    }
+    return result;
+  };
+  assert.deepEqual(facts.traitKeywords, keywordList((value) => value === 'trait'));
+  assert.deepEqual(facts.registerKeywords, keywordList((value) => value === 'register'));
+  assert.deepEqual(facts.mutKeywords, keywordList((value) => value === 'mut'));
+  assert.deepEqual(facts.borrowKeywords, keywordList((value) => value === 'borrow'));
+  assert.deepEqual(
+    facts.ownershipKeywords,
+    keywordList((value) => ['owned', 'shared', 'managed', 'manual', 'borrow'].includes(value))
+  );
+  assert.deepEqual(
+    facts.visibilityKeywords,
+    keywordList((value) => ['public', 'private', 'protected'].includes(value))
+  );
+  assert.deepEqual(facts.implKeywords, keywordList((value) => value === 'impl'));
+  assert.deepEqual(facts.selfKeywords, keywordList((value) => value === 'self'));
+  for (const list of [
+    facts.traitKeywords,
+    facts.registerKeywords,
+    facts.ownershipKeywords,
+    facts.visibilityKeywords,
+    facts.implKeywords,
+    facts.selfKeywords,
+    facts.declarationKeywords,
+    facts.moduleRuleKeywords,
+    facts.bracketIndices
+  ]) {
+    for (let position = 1; position < list.length; position += 1) {
+      assert.ok(list[position - 1] < list[position], 'cached index lists stay ordered');
+    }
+  }
+  assert.ok(facts.commentTokens.every((token) => token.type === 'comment'));
+  assert.ok(
+    facts.literalTokens.every((token) => token.type === 'string' || token.type === 'char')
+  );
+  assert.deepEqual(
+    facts.bracketIndices,
+    tokens
+      .map((token, cursor) => ({ token, cursor }))
+      .filter(
+        ({ token }) =>
+          token.type === 'punctuation' && '()[]{}'.includes(token.value)
+      )
+      .map(({ cursor }) => cursor)
+  );
+
+  const contexts = collectVisibilityContext(index);
+  assert.equal(collectVisibilityContext(index), contexts);
+  assert.ok(contexts.length > 0);
+  assert.deepEqual(
+    contexts.map((context) => context.tokenIndex),
+    [...contexts.map((context) => context.tokenIndex)].sort((left, right) => left - right)
+  );
+
+  const firstPass = diagnoseIndex(index, { showInformation: true });
+  const secondPass = diagnoseIndex(index, { showInformation: true });
+  assert.deepEqual(secondPass, firstPass);
+  assert.equal(getTokenFacts(index), facts);
+  assert.equal(collectVisibilityContext(index), contexts);
+  assert.ok(firstPass.some((diagnostic) => diagnostic.code === 'NRQ1007'));
+
+  const structural = diagnoseStructural(index);
+  assert.deepEqual(structural, diagnoseStructural(index));
+  assert.equal(getTokenFacts(index), facts);
+  assert.equal(collectVisibilityContext(index), contexts);
+
+  const fresh = buildSymbolIndex(text, { documentId: 'file:///cached-facts-fresh.nrqba' });
+  assert.notEqual(getTokenFacts(fresh), facts);
+  assert.deepEqual(getTokenFacts(fresh), facts);
+  const freshContexts = collectVisibilityContext(fresh);
+  assert.notEqual(freshContexts, contexts);
+  const contextShape = (list) =>
+    list.map((context) => ({
+      tokenIndex: context.tokenIndex,
+      allowed: context.allowed,
+      reason: context.reason,
+      statementStart: context.statementStart,
+      recordKind: context.record ? context.record.kind : null
+    }));
+  assert.deepEqual(contextShape(freshContexts), contextShape(contexts));
 });
 
 test('reference ranges stay ordered and rename covers references before and after declarations', () => {
