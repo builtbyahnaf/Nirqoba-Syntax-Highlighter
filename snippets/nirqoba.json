@@ -218,6 +218,101 @@
     ],
     "description": "External C ABI function declaration."
   },
+  "Closure with fn": {
+    "prefix": "closurefn",
+    "body": [
+      "let ${1:add_one} = fn (${2:x}: int) -> int {",
+      "\treturn ${2:x} + 1;",
+      "};"
+    ],
+    "description": "Closure using the fn parameter-list form."
+  },
+  "Closure with bars": {
+    "prefix": "closure",
+    "body": [
+      "let ${1:add_one} = |${2:x}: int| -> int {",
+      "\treturn ${2:x} + 1;",
+      "};"
+    ],
+    "description": "Closure using the bar-delimited parameter form."
+  },
+  "Generic function with where": {
+    "prefix": "genericfn",
+    "body": [
+      "${1:T} function ${2:identity}<${1:T}>(${1:T} ${3:value}) where ${1:T}: ${4:Describable} {",
+      "\treturn ${3:value};",
+      "}"
+    ],
+    "description": "Generic function with a type parameter and a where bound."
+  },
+  "Comptime function": {
+    "prefix": "comptime",
+    "body": [
+      "comptime int function ${1:twice}(int ${2:n}) {",
+      "\treturn ${2:n} * 2;",
+      "}"
+    ],
+    "description": "Function evaluated at compile time."
+  },
+  "Register binding": {
+    "prefix": "register",
+    "body": ["register let ${1:int} ${2:base} = ${3:40};"],
+    "description": "SSA register binding; cannot be borrowed or captured by an escaping closure."
+  },
+  "Owned pointer field": {
+    "prefix": "ownedptr",
+    "body": ["owned ptr ${1:Node} ${2:next};"],
+    "description": "Owned pointer field or local for unique-ownership storage."
+  },
+  "Borrowed pointer parameter": {
+    "prefix": "borrowptr",
+    "body": [
+      "void function ${1:update}(borrow mut ptr ${2:Game} ${3:game}) {",
+      "\t${4}",
+      "}"
+    ],
+    "description": "Function parameter that mutably borrows a value through a pointer."
+  },
+  "repr(C) struct": {
+    "prefix": "reprc",
+    "body": [
+      "@repr(C)",
+      "struct ${1:PointC} {",
+      "\tpublic ${2:int32} ${3:x};",
+      "\tpublic ${4:int32} ${5:y};",
+      "}"
+    ],
+    "description": "C-layout struct for FFI and binary formats."
+  },
+  "Channel": {
+    "prefix": "channel",
+    "body": [
+      "var ${1:ch} = channel.create<${2:int}>(${3:4});",
+      "defer channel.release(${1:ch});"
+    ],
+    "description": "Create a channel and release it when the scope exits."
+  },
+  "Propagate result": {
+    "prefix": "propagate",
+    "body": ["let ${1:int} ${2:value} = propagate ${3:load}();"],
+    "description": "Return early on the error variant and bind the success payload."
+  },
+  "Try operator": {
+    "prefix": "try",
+    "body": ["let ${1:int} ${2:value} = ${3:load}()?;"],
+    "description": "Postfix `?` propagation on a Result expression."
+  },
+  "Drop implementation": {
+    "prefix": "impldrop",
+    "body": [
+      "impl Drop for ${1:Cell} {",
+      "\tvoid function drop() {",
+      "\t\t${2}",
+      "\t}",
+      "}"
+    ],
+    "description": "Destructor implementation run when a value is dropped."
+  },
   "Documentation comment": {
     "prefix": "doc",
     "body": [

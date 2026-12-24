@@ -96,7 +96,19 @@ test('required constructs have snippets', () => {
     'attempt',
     'let',
     'var',
-    'doc'
+    'doc',
+    'closurefn',
+    'closure',
+    'genericfn',
+    'comptime',
+    'register',
+    'ownedptr',
+    'borrowptr',
+    'reprc',
+    'channel',
+    'propagate',
+    'try',
+    'impldrop'
   ];
   const prefixes = new Set(Object.values(snippets).map((snippet) => snippet.prefix));
 
