@@ -1107,6 +1107,179 @@ test('quick fix availability refreshes after edits without stale actions', () =>
   workspaceHandlers.close(document);
 });
 
+test('applying a code action edit refreshes diagnostics for that document only', () => {
+  const provider = registrations.find((entry) => entry.type === 'codeActions').provider;
+  const firstUri = { scheme: 'file', fsPath: 'file:///quickfix-apply-first.nrqba' };
+  const secondUri = { scheme: 'file', fsPath: 'file:///quickfix-apply-second.nrqba' };
+  const brokenText = [
+    'module first;',
+    'void function f() {',
+    '    public let int hidden = 1;',
+    '}'
+  ].join('\n');
+  const fixedText = [
+    'module first;',
+    'void function f() {',
+    '    let int hidden = 1;',
+    '}'
+  ].join('\n');
+  const secondText = [
+    'module second;',
+    'void function g() {',
+    '    owned borrow;',
+    '}'
+  ].join('\n');
+  const first = makeVersionedDocument(brokenText, { uri: firstUri });
+  const second = makeVersionedDocument(secondText, { uri: secondUri });
+
+  withWorkspaceDocuments([first, second], () => {
+    try {
+      workspaceHandlers.open(first);
+      workspaceHandlers.open(second);
+      const firstState = getDocumentAnalysis(first);
+      const secondState = getDocumentAnalysis(second);
+      const firstPublished = diagnosticCollection.states.get(firstUri);
+      const secondPublished = diagnosticCollection.states.get(secondUri);
+      assert.deepEqual(firstPublished.map((diagnostic) => diagnostic.code), ['NRQ2014']);
+      assert.deepEqual(
+        secondPublished.map((diagnostic) => diagnostic.code),
+        ['NRQ1016', 'NRQ1017']
+      );
+
+      const firstActions = provider.provideCodeActions(first, firstPublished[0].range, {
+        diagnostics: firstPublished
+      });
+      assert.equal(firstActions.length, 1);
+      assert.equal(firstActions[0].title, "Remove visibility modifier 'public'");
+      assert.equal(firstActions[0].edit.edits.length, 1);
+      assert.equal(firstActions[0].edit.edits[0].uri, firstUri);
+      const applied = applyWorkspaceEdits(brokenText, firstActions[0].edit.edits);
+      assert.equal(applied, fixedText);
+
+      first.replaceText(applied);
+      workspaceHandlers.change({ document: first });
+      assert.deepEqual(diagnosticCollection.states.get(firstUri), []);
+      assert.notEqual(getDocumentAnalysis(first), firstState);
+      assert.equal(getDocumentAnalysis(second), secondState);
+      assert.equal(diagnosticCollection.states.get(secondUri), secondPublished);
+      assert.deepEqual(
+        provider.provideCodeActions(first, firstPublished[0].range, { diagnostics: [] }),
+        []
+      );
+      assert.deepEqual(
+        provider.provideCodeActions(first, firstPublished[0].range, {
+          diagnostics: firstPublished
+        }),
+        []
+      );
+
+      const secondActions = provider.provideCodeActions(second, secondPublished[1].range, {
+        diagnostics: secondPublished
+      });
+      assert.equal(secondActions.length, 1);
+      assert.equal(secondActions[0].title, "Remove conflicting ownership qualifier 'borrow'");
+      assert.equal(
+        applyWorkspaceEdits(secondText, secondActions[0].edit.edits),
+        'module second;\nvoid function g() {\n    owned;\n}'
+      );
+    } finally {
+      workspaceHandlers.close(first);
+      workspaceHandlers.close(second);
+    }
+  });
+});
+
+test('code actions follow live diagnostic setting changes without stale results', () => {
+  const provider = registrations.find((entry) => entry.type === 'codeActions').provider;
+  const uri = { scheme: 'file', fsPath: 'file:///quickfix-config.nrqba' };
+  const text = [
+    'module config;',
+    'public public int function value() { return 1; }',
+    'int function dup() { return 1; }',
+    'int function dup() { return 2; }'
+  ].join('\n');
+  const document = makeVersionedDocument(text, { uri });
+
+  withWorkspaceDocuments([document], () => {
+    try {
+      workspaceHandlers.open(document);
+      const initial = diagnosticCollection.states.get(uri);
+      assert.deepEqual(
+        initial.map((diagnostic) => diagnostic.code),
+        ['NRQ1009', 'NRQ2001']
+      );
+      const visibilityRange = initial.find((entry) => entry.code === 'NRQ1009').range;
+      const duplicateRange = initial.find((entry) => entry.code === 'NRQ2001').range;
+      const actionsFor = (diagnostics) =>
+        provider
+          .provideCodeActions(document, visibilityRange, { diagnostics })
+          .map((action) => action.title);
+
+      assert.deepEqual(actionsFor(initial), [
+        "Remove duplicate visibility modifier 'public'"
+      ]);
+      assert.deepEqual(
+        provider.provideCodeActions(document, duplicateRange, { diagnostics: initial }),
+        []
+      );
+
+      setDiagnosticSetting('showInformation', false);
+      assert.deepEqual(
+        diagnosticCollection.states.get(uri).map((diagnostic) => diagnostic.code),
+        ['NRQ2001']
+      );
+      assert.deepEqual(
+        provider.provideCodeActions(document, visibilityRange, { diagnostics: [] }),
+        []
+      );
+      assert.deepEqual(
+        provider.provideCodeActions(document, visibilityRange, {
+          diagnostics: [initial.find((entry) => entry.code === 'NRQ1009')]
+        }),
+        []
+      );
+
+      setDiagnosticSetting('showInformation', true);
+      setDiagnosticSetting('structural', false);
+      assert.deepEqual(
+        diagnosticCollection.states.get(uri).map((diagnostic) => diagnostic.code),
+        ['NRQ2001']
+      );
+      assert.deepEqual(actionsFor(diagnosticCollection.states.get(uri)), []);
+      assert.deepEqual(
+        provider.provideCodeActions(document, visibilityRange, {
+          diagnostics: [initial.find((entry) => entry.code === 'NRQ1009')]
+        }),
+        []
+      );
+
+      setDiagnosticSetting('structural', true);
+      assert.deepEqual(actionsFor(diagnosticCollection.states.get(uri)), [
+        "Remove duplicate visibility modifier 'public'"
+      ]);
+
+      configurationValues['diagnostics.enabled'] = false;
+      fireConfigurationChange('nirqoba.diagnostics.enabled');
+      assert.deepEqual(
+        provider.provideCodeActions(document, visibilityRange, {
+          diagnostics: [initial.find((entry) => entry.code === 'NRQ1009')]
+        }),
+        []
+      );
+      assert.ok(!diagnosticCollection.states.has(uri));
+
+      configurationValues['diagnostics.enabled'] = true;
+      fireConfigurationChange('nirqoba.diagnostics.enabled');
+      assert.deepEqual(actionsFor(diagnosticCollection.states.get(uri)), [
+        "Remove duplicate visibility modifier 'public'"
+      ]);
+    } finally {
+      resetDiagnosticSettings();
+      workspaceHandlers.close(document);
+    }
+  });
+});
+
 test('closed documents release their cache state and reopen fresh', () => {
   const uri = { scheme: 'file', fsPath: 'file:///closed-cache.nrqba' };
   const document = makeVersionedDocument(
