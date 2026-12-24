@@ -474,7 +474,7 @@ function resolveLocalName(index, name, offset) {
       if (!scopeContains(binding.scope, referenceScope)) {
         continue;
       }
-      if (!best || binding.startOffset > best.startOffset) {
+      if (!best || binding.startOffset > best.binding.startOffset) {
         best = { kind: 'variable', binding };
       }
     }
@@ -749,28 +749,30 @@ function statementBoundsAt(index, offset) {
     return undefined;
   }
   let depth = 0;
-  let start = position;
+  let start = 0;
   for (let cursor = position; cursor >= 0; cursor -= 1) {
     const value = tokens[cursor].value;
     if (value === ')' || value === ']' || value === '}') {
       depth += 1;
-    } else if (value === '(' || value === '[' || value === '{') {
+    } else if (value === '{') {
       if (depth > 0) {
         depth -= 1;
       } else {
         start = cursor + 1;
         break;
       }
+    } else if (value === '(' || value === '[') {
+      if (depth > 0) {
+        depth -= 1;
+      }
     } else if (depth === 0 && (value === ';' || value === ':')) {
       start = cursor + 1;
       break;
     }
-    if (cursor === 0) {
-      start = 0;
-    }
   }
 
   depth = 0;
+  let openedBrace = false;
   let end = position;
   for (let cursor = position; cursor < tokens.length; cursor += 1) {
     const value = tokens[cursor].value;
@@ -778,14 +780,24 @@ function statementBoundsAt(index, offset) {
       end = cursor;
       break;
     }
-    if (value === '}' && depth === 0) {
-      end = Math.max(position, cursor - 1);
-      break;
-    }
-    if (value === '(' || value === '[' || value === '{') {
+    if (value === '}') {
+      if (depth > 0) {
+        depth -= 1;
+        if (depth === 0 && openedBrace) {
+          end = cursor;
+          break;
+        }
+      } else {
+        end = Math.max(position, cursor - 1);
+        break;
+      }
+    } else if (value === '(' || value === '[') {
       depth += 1;
-    } else if (value === ')' || value === ']' || value === '}') {
+    } else if (value === ')' || value === ']') {
       depth = Math.max(0, depth - 1);
+    } else if (value === '{') {
+      depth += 1;
+      openedBrace = true;
     }
     end = cursor;
   }
