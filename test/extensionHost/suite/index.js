@@ -351,6 +351,200 @@ test('analysis cache is shared, invalidated on edit and cleared on close', async
   }
 });
 
+const DIAGNOSTIC_SETTING_KEYS = ['enabled', 'structural', 'declaration', 'reference', 'showInformation'];
+
+async function setDiagnosticSetting(key, value) {
+  const configuration = vscode.workspace.getConfiguration('nirqoba');
+  await configuration.update(
+    `diagnostics.${key}`,
+    value,
+    vscode.ConfigurationTarget.Workspace
+  );
+}
+
+async function resetDiagnosticSettings() {
+  const configuration = vscode.workspace.getConfiguration('nirqoba');
+  for (const key of DIAGNOSTIC_SETTING_KEYS) {
+    await configuration.update(
+      `diagnostics.${key}`,
+      undefined,
+      vscode.ConfigurationTarget.Workspace
+    );
+  }
+}
+
+function diagnosticCodes(document) {
+  return vscode.languages
+    .getDiagnostics(document.uri)
+    .map((diagnostic) => diagnostic.code)
+    .sort();
+}
+
+const SETTINGS_SOURCE = [
+  'module settings;',
+  'public public int function value() { return 1; }',
+  'int function dup() { return 1; }',
+  'int function dup() { return 2; }',
+  'int function main(int argc) { return self.value; }',
+  'struct Broken {',
+  ''
+].join('\n');
+
+test('diagnostic settings update live and refresh open documents', async () => {
+  const document = await openDocument(SETTINGS_SOURCE);
+  try {
+    const all = ['NRQ1001', 'NRQ1009', 'NRQ2001', 'NRQ2021', 'NRQ3001'];
+    await waitFor(() => diagnosticCodes(document).length === all.length, 'initial diagnostics');
+    assert.deepEqual(diagnosticCodes(document), all);
+
+    await setDiagnosticSetting('structural', false);
+    await waitFor(
+      () => !diagnosticCodes(document).includes('NRQ1001'),
+      'structural diagnostics disabled'
+    );
+    assert.deepEqual(diagnosticCodes(document), ['NRQ2001', 'NRQ2021', 'NRQ3001']);
+
+    await setDiagnosticSetting('declaration', false);
+    await waitFor(
+      () => diagnosticCodes(document).length === 1,
+      'declaration diagnostics disabled'
+    );
+    assert.deepEqual(diagnosticCodes(document), ['NRQ3001']);
+
+    await setDiagnosticSetting('reference', false);
+    await waitFor(() => diagnosticCodes(document).length === 0, 'reference diagnostics disabled');
+
+    await setDiagnosticSetting('reference', true);
+    await setDiagnosticSetting('declaration', true);
+    await setDiagnosticSetting('structural', true);
+    await waitFor(() => diagnosticCodes(document).length === all.length, 'all categories restored');
+    assert.deepEqual(diagnosticCodes(document), all);
+
+    await setDiagnosticSetting('showInformation', false);
+    await waitFor(
+      () => !diagnosticCodes(document).includes('NRQ1009'),
+      'information diagnostics hidden'
+    );
+    assert.deepEqual(diagnosticCodes(document), ['NRQ1001', 'NRQ2001', 'NRQ2021', 'NRQ3001']);
+
+    await setDiagnosticSetting('showInformation', true);
+    await setDiagnosticSetting('enabled', false);
+    await waitFor(() => diagnosticCodes(document).length === 0, 'diagnostics disabled');
+    assert.deepEqual(vscode.languages.getDiagnostics(document.uri), []);
+
+    await replaceDocument(document, SETTINGS_SOURCE.replace('struct Broken {', 'struct Broken { }'));
+    await delay(100);
+    assert.deepEqual(vscode.languages.getDiagnostics(document.uri), []);
+
+    await replaceDocument(document, SETTINGS_SOURCE);
+    await setDiagnosticSetting('enabled', true);
+    await waitFor(() => diagnosticCodes(document).length === all.length, 'diagnostics re-enabled');
+    assert.deepEqual(diagnosticCodes(document), all);
+  } finally {
+    await resetDiagnosticSettings();
+    if (vscode.workspace.textDocuments.includes(document)) {
+      await closeDocument(document);
+    }
+  }
+});
+
+test('disabled diagnostics stay cleared across multiple isolated documents', async () => {
+  await setDiagnosticSetting('enabled', false);
+  const first = await openDocument(SETTINGS_SOURCE);
+  const second = await openDocument('module second;\nstruct Broken {', 'nirqoba');
+  try {
+    await delay(150);
+    assert.deepEqual(vscode.languages.getDiagnostics(first.uri), []);
+    assert.deepEqual(vscode.languages.getDiagnostics(second.uri), []);
+
+    await replaceDocument(first, SETTINGS_SOURCE.replace('struct Broken {', 'struct Other {'));
+    await delay(100);
+    assert.deepEqual(vscode.languages.getDiagnostics(first.uri), []);
+
+    await setDiagnosticSetting('enabled', true);
+    await waitFor(
+      () => diagnosticCodes(first).includes('NRQ2001') && diagnosticCodes(second).includes('NRQ1001'),
+      'diagnostics restored for all open documents'
+    );
+    assert.deepEqual(diagnosticCodes(first), ['NRQ1001', 'NRQ1009', 'NRQ2001', 'NRQ2021', 'NRQ3001']);
+    assert.deepEqual(diagnosticCodes(second), ['NRQ1001']);
+
+    await setDiagnosticSetting('declaration', false);
+    await waitFor(
+      () => !diagnosticCodes(first).includes('NRQ2001'),
+      'declaration diagnostics disabled for first document'
+    );
+    assert.deepEqual(diagnosticCodes(first), ['NRQ1001', 'NRQ1009', 'NRQ3001']);
+    assert.deepEqual(diagnosticCodes(second), ['NRQ1001']);
+
+    await closeDocument(first);
+    assert.deepEqual(vscode.languages.getDiagnostics(first.uri), []);
+    assert.deepEqual(diagnosticCodes(second), ['NRQ1001']);
+  } finally {
+    await resetDiagnosticSettings();
+    for (const document of [first, second]) {
+      if (vscode.workspace.textDocuments.includes(document)) {
+        await closeDocument(document);
+      }
+    }
+  }
+});
+
+test('providers and navigation keep working while diagnostics are disabled', async () => {
+  await setDiagnosticSetting('enabled', false);
+  const source = [
+    'module nav_settings;',
+    '',
+    'int function compute(int input) {',
+    '    return input + 1;',
+    '}',
+    '',
+    'int function main() {',
+    '    return compute(41);',
+    '}',
+    ''
+  ].join('\n');
+  const document = await openDocument(source);
+  try {
+    const callPosition = positionOf(source, 'compute', 1);
+    const definitions = await vscode.commands.executeCommand(
+      'vscode.executeDefinitionProvider',
+      document.uri,
+      callPosition
+    );
+    assert.ok(Array.isArray(definitions) && definitions.length > 0, 'definition should still resolve');
+    const definitionRange = definitions[0].range || definitions[0].targetRange;
+    assert.equal(definitionRange.start.line, 2);
+
+    const symbols = await vscode.commands.executeCommand(
+      'vscode.executeDocumentSymbolProvider',
+      document.uri
+    );
+    assert.ok(Array.isArray(symbols) && symbols.length > 0, 'outline should still be returned');
+    assert.ok(symbols.some((symbol) => symbol.name === 'compute'));
+
+    const completions = await vscode.commands.executeCommand(
+      'vscode.executeCompletionItemProvider',
+      document.uri,
+      positionOf(source, 'return compute', 0)
+    );
+    assert.ok(labelsOf(completions).includes('function'), 'completion should still work');
+    assert.deepEqual(vscode.languages.getDiagnostics(document.uri), []);
+
+    await setDiagnosticSetting('enabled', true);
+    await waitFor(
+      () => diagnosticCodes(document).length === 0,
+      'clean document has no diagnostics once enabled'
+    );
+    assert.deepEqual(vscode.languages.getDiagnostics(document.uri), []);
+  } finally {
+    await resetDiagnosticSettings();
+    if (vscode.workspace.textDocuments.includes(document)) {
+      await closeDocument(document);
+    }
+  }
+});
+
 async function run() {
   let failed = 0;
   for (const entry of tests) {
