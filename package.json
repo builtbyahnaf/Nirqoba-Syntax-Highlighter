@@ -1,8 +1,8 @@
 {
   "name": "nirqoba-syntax-highlighter",
   "displayName": "Nirqoba",
-  "description": "Offline Nirqoba language support for VS Code: syntax highlighting, outline, navigation, safe rename, completion, hover help and configurable local structural and declaration diagnostics.",
-  "version": "0.9.5",
+  "description": "Offline Nirqoba language support for VS Code: syntax highlighting, outline, navigation, safe rename, completion, hover help, semantic tokens, formatting, signature help, folding, selection ranges and configurable local diagnostics.",
+  "version": "0.10.0",
   "publisher": "nirqoba",
   "license": "MIT",
   "icon": "icon.png",
@@ -94,6 +94,26 @@
           "default": true,
           "scope": "resource",
           "description": "Show informational diagnostics such as duplicate visibility modifiers (NRQ1009)."
+        },
+        "nirqoba.semanticHighlighting.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Enable parser-derived semantic tokens on top of the TextMate grammar. When disabled, no semantic analysis runs for highlighting."
+        },
+        "nirqoba.format.indentWidth": {
+          "type": "integer",
+          "default": 4,
+          "minimum": 1,
+          "maximum": 8,
+          "scope": "resource",
+          "description": "Number of spaces used per indentation level by the Nirqoba formatter when useTabs is false."
+        },
+        "nirqoba.format.useTabs": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Indent with one tab per level instead of indentWidth spaces."
         }
       }
     }
@@ -103,6 +123,7 @@
     "test:unit": "node scripts/run-unit-tests.js",
     "test:integration": "node test/extensionHost/runTest.js",
     "bench:stabilization": "node --expose-gc scripts/stabilization-benchmark.js",
+    "bench:editor": "node --expose-gc scripts/editor-benchmark.js",
     "vscode:prepublish": "npm test",
     "package": "vsce package --no-dependencies"
   },
