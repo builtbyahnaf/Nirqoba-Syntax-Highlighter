@@ -57,6 +57,7 @@ test('VSIX excludes development and report files', () => {
 
   for (const packaged of [
     'icon.png',
+    'icons/nirqoba-file.png',
     'README.md',
     'CHANGELOG.md',
     'LICENSE',

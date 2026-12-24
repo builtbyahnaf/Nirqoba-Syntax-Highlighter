@@ -49,6 +49,15 @@ test('language contribution registers Nirqoba for .nrqba files', () => {
   assert.deepEqual(language.extensions, ['.nrqba']);
   assert.ok(language.aliases.includes('Nirqoba'));
   assert.equal(language.configuration, './language-configuration.json');
+  assert.ok(language.icon, 'language icon for .nrqba files is required');
+  for (const variant of ['light', 'dark']) {
+    assert.equal(typeof language.icon[variant], 'string', `language icon ${variant} path`);
+    assert.ok(exists(language.icon[variant]), `language icon ${variant} file is missing`);
+  }
+  const icon = fs.readFileSync(path.join(root, language.icon.dark));
+  assert.deepEqual([...icon.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  assert.equal(icon.readUInt32BE(16), 32, 'file icon width');
+  assert.equal(icon.readUInt32BE(20), 32, 'file icon height');
 });
 
 test('grammar contribution uses source.nrqba', () => {

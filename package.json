@@ -46,7 +46,11 @@
         "extensions": [
           ".nrqba"
         ],
-        "configuration": "./language-configuration.json"
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icons/nirqoba-file.png",
+          "dark": "./icons/nirqoba-file.png"
+        }
       }
     ],
     "grammars": [

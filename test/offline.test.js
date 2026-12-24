@@ -79,6 +79,7 @@ test('all runtime resources exist and are not ignored', () => {
     'CHANGELOG.md',
     'LICENSE',
     'language-configuration.json',
+    'icons/nirqoba-file.png',
     'syntaxes/nirqoba.tmLanguage.json',
     'snippets/nirqoba.json',
     'src/extension.js',
