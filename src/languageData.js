@@ -8,7 +8,7 @@ const KEYWORDS = new Set([
   'extern', 'async', 'await', 'task_scope', 'launch', 'launch_io',
   'with_timeout', 'attempt', 'fetch_error', 'error_type', 'fallback', 'resolve',
   'OR', 'defer', 'goto', 'as', 'self', 'true', 'false', 'borrow', 'mut',
-  'owned', 'shared', 'managed', 'manual', 'ptr'
+  'owned', 'shared', 'managed', 'manual', 'ptr', 'propagate'
 ]);
 
 const KEYWORD_ENTRIES = [
@@ -45,6 +45,8 @@ const KEYWORD_ENTRIES = [
   ['private', 'Restricts a declaration or member to its module or class.'],
   ['protected', 'Protected visibility for class members.'],
   ['static', 'Declares a class method that does not use `self`.'],
+  ['comptime', 'Marks a function or declaration as compile-time evaluated: `comptime int function twice(int n)`.'],
+  ['readonly', 'Marks a read-only borrow or view: `readonly T&`. Also yields a read-only view of a value.'],
   ['extern', 'Declares an external C ABI function. Add a calling convention when needed.'],
   ['async', 'Marks a function as asynchronous.'],
   ['await', 'Suspends an async function until a task, channel or timer resolves.'],
@@ -57,6 +59,7 @@ const KEYWORD_ENTRIES = [
   ['error_type', 'Selects error variants in a `fetch_error` arm.'],
   ['fallback', 'Supplies the recovery value in a `fetch_error` arm.'],
   ['resolve', 'Yields the success value from a grouped `attempt` block.'],
+  ['propagate', 'Explicitly returns an error from a `Result`-returning function: `propagate expr;`.'],
   ['OR', 'Combines error variants in an `error_type` arm.'],
   ['defer', 'Runs a statement when the enclosing scope exits. Cleanups run last-in, first-out.'],
   ['goto', 'Jumps to a label in the same function.'],
@@ -127,12 +130,19 @@ const TYPE_ENTRIES = [
   ['Channel', 'Channel type for communication between tasks.'],
   ['Stream', 'Stream type for asynchronous sequences.'],
   ['Mutex', 'Mutual exclusion type for shared state.'],
-  ['Semaphore', 'Counting semaphore type.']
+  ['Semaphore', 'Counting semaphore type.'],
+  ['Vec3', '3D float vector from `math3d` with `x`, `y` and `z` fields (`@repr(C)`).'],
+  ['Vec4', '4D float vector from `math3d` with `x`, `y`, `z` and `w` fields (`@repr(C)`).'],
+  ['Mat4', 'Column-major 4x4 float32 matrix from `math3d` (`data[col * 4 + row]`, 64 bytes).'],
+  ['Rng', 'Deterministic Xoshiro256** PRNG class from `random`, seeded via SplitMix64.'],
+  ['Terminal', 'Console controller from `terminal` for raw mode, ANSI output and key polling.'],
+  ['KeyEvent', 'Keyboard event returned by `terminal.Terminal.poll_key()`.']
 ];
 
 const BUILTIN_ENTRIES = [
   ['print', 'Built-in output function for scalars, booleans, characters and strings.'],
-  ['sizeof', 'Compile-time byte size operator: `sizeof(T)`.']
+  ['sizeof', 'Compile-time byte size operator: `sizeof(T)`.'],
+  ['static_assert', 'Compile-time assertion: `static_assert(condition);`.']
 ];
 
 const MODULE_ENTRIES = [
@@ -154,6 +164,10 @@ const MODULE_ENTRIES = [
   ['semaphore', 'Concurrency module for semaphores.'],
   ['time', 'Standard time module.'],
   ['math', 'Standard math module. Functions include `math.sqrt` and `math.sin`.'],
+  ['math3d', '3D linear algebra module. Types `Vec3`, `Vec4`, `Mat4`; functions include `math3d.vec3_new` and `math3d.mat4_identity`.'],
+  ['text_map', 'Text-keyed wrapper over `hashmap.HashMap<string, V>`. Functions: `text_map.text_map_put`, `text_map_get`, `text_map_contains`, `text_map_get_or`, `text_map_len`.'],
+  ['random', 'Deterministic PRNG and 64-bit hashing module. Class `random.Rng`; functions `random.splitmix64`, `random.fnv1a_64`, `random.fnv1a_64_bytes`, `random.shuffle`.'],
+  ['terminal', 'Win32 console and ANSI/VT control module. Classes `Terminal` and `KeyEvent`.'],
   ['gc', 'Opt-in garbage collection module.'],
   ['soa', 'Structure-of-arrays helper module.'],
   ['drop', 'Namespace for `drop.in_place<T>(&slot)`.'],
@@ -401,6 +415,26 @@ const EXTRA = {
     signature: 'time.now()',
     example: 'let int now = time.now() as int;',
     notes: 'Returns the current time as an integer value.'
+  },
+  math3d: {
+    signature: 'math3d.vec3_new(float x, float y, float z)',
+    example: 'import math3d;\nlet v = math3d.vec3_new(0.0 as float, 1.0 as float, 0.0 as float);',
+    notes: 'All aggregates are `@repr(C)` with contiguous float32 storage; `Mat4` is column-major (64 bytes).'
+  },
+  text_map: {
+    signature: 'text_map.text_map_put<V>(borrow mut ptr hashmap.HashMap<string, V> map, string key, V value) -> bool',
+    example: 'text_map.text_map_put<int>(ages, "ada", 36);',
+    notes: '`K` is fixed to `string`; the table is a `hashmap.HashMap<string, V>` hashed with `hashmap.hash_text`. Pass the map pointer, not `&map`.'
+  },
+  random: {
+    signature: 'random.Rng.from_seed(uint64 seed) -> Rng',
+    example: 'let rng = random.Rng.from_seed(42 as uint64);',
+    notes: 'Local-state Xoshiro256** PRNG seeded via SplitMix64; not cryptographically secure.'
+  },
+  terminal: {
+    signature: 'terminal.Terminal.new() -> Terminal',
+    example: 'let term = terminal.Terminal.new();',
+    notes: 'Win32 Console API raw mode, ANSI/24-bit color output and non-blocking key polling. `terminal` is Windows-only.'
   }
 };
 
@@ -682,6 +716,451 @@ const MEMBER_APIS = {
       summary: 'Runs the destructor of a value in place.',
       signature: 'drop.in_place<T>(&value)',
       example: 'drop.in_place<Cell>(heap);'
+    }
+  ],
+  math3d: [
+    {
+      label: 'Vec3',
+      summary: '`@repr(C)` 3D float vector with `x`, `y` and `z` fields.',
+      signature: 'math3d.Vec3'
+    },
+    {
+      label: 'Vec4',
+      summary: '`@repr(C)` 4D float vector with `x`, `y`, `z` and `w` fields.',
+      signature: 'math3d.Vec4'
+    },
+    {
+      label: 'Mat4',
+      summary: 'Column-major 4x4 float32 matrix (`data[col * 4 + row]`, 64 bytes).',
+      signature: 'math3d.Mat4'
+    },
+    {
+      label: 'vec3_new',
+      summary: 'Builds a `Vec3` from x, y and z components.',
+      signature: 'math3d.vec3_new(float x, float y, float z) -> Vec3',
+      example: 'let math3d.Vec3 v = math3d.vec3_new(1.0 as float, 0.0 as float, 0.0 as float);'
+    },
+    {
+      label: 'vec3_zero',
+      summary: 'Returns the zero vector (0, 0, 0).',
+      signature: 'math3d.vec3_zero() -> Vec3'
+    },
+    {
+      label: 'vec3_add',
+      summary: 'Adds two vectors component-wise.',
+      signature: 'math3d.vec3_add(Vec3 a, Vec3 b) -> Vec3'
+    },
+    {
+      label: 'vec3_sub',
+      summary: 'Subtracts `b` from `a` component-wise.',
+      signature: 'math3d.vec3_sub(Vec3 a, Vec3 b) -> Vec3'
+    },
+    {
+      label: 'vec3_neg',
+      summary: 'Negates a vector.',
+      signature: 'math3d.vec3_neg(Vec3 v) -> Vec3'
+    },
+    {
+      label: 'vec3_scale',
+      summary: 'Multiplies a vector by a scalar.',
+      signature: 'math3d.vec3_scale(Vec3 v, float s) -> Vec3'
+    },
+    {
+      label: 'vec3_dot',
+      summary: 'Dot product of two vectors.',
+      signature: 'math3d.vec3_dot(Vec3 a, Vec3 b) -> float'
+    },
+    {
+      label: 'vec3_cross',
+      summary: 'Cross product of two vectors.',
+      signature: 'math3d.vec3_cross(Vec3 a, Vec3 b) -> Vec3'
+    },
+    {
+      label: 'vec3_length_sq',
+      summary: 'Squared length of a vector.',
+      signature: 'math3d.vec3_length_sq(Vec3 v) -> float'
+    },
+    {
+      label: 'vec3_length',
+      summary: 'Euclidean length of a vector.',
+      signature: 'math3d.vec3_length(Vec3 v) -> float'
+    },
+    {
+      label: 'vec3_normalize',
+      summary: 'Returns a unit vector in the same direction.',
+      signature: 'math3d.vec3_normalize(Vec3 v) -> Vec3'
+    },
+    {
+      label: 'vec3_lerp',
+      summary: 'Linearly interpolates between `a` and `b` by `t`.',
+      signature: 'math3d.vec3_lerp(Vec3 a, Vec3 b, float t) -> Vec3'
+    },
+    {
+      label: 'vec3_distance',
+      summary: 'Distance between two points.',
+      signature: 'math3d.vec3_distance(Vec3 a, Vec3 b) -> float'
+    },
+    {
+      label: 'vec4_new',
+      summary: 'Builds a `Vec4` from x, y, z and w components.',
+      signature: 'math3d.vec4_new(float x, float y, float z, float w) -> Vec4'
+    },
+    {
+      label: 'vec4_from_vec3',
+      summary: 'Extends a `Vec3` with a `w` component.',
+      signature: 'math3d.vec4_from_vec3(Vec3 v, float w) -> Vec4'
+    },
+    {
+      label: 'vec4_dot',
+      summary: 'Dot product of two `Vec4` values.',
+      signature: 'math3d.vec4_dot(Vec4 a, Vec4 b) -> float'
+    },
+    {
+      label: 'vec4_add',
+      summary: 'Adds two `Vec4` values component-wise.',
+      signature: 'math3d.vec4_add(Vec4 a, Vec4 b) -> Vec4'
+    },
+    {
+      label: 'vec4_scale',
+      summary: 'Multiplies a `Vec4` by a scalar.',
+      signature: 'math3d.vec4_scale(Vec4 v, float s) -> Vec4'
+    },
+    {
+      label: 'vec4_length',
+      summary: 'Euclidean length of a `Vec4`.',
+      signature: 'math3d.vec4_length(Vec4 v) -> float'
+    },
+    {
+      label: 'vec4_normalize',
+      summary: 'Returns a unit `Vec4`.',
+      signature: 'math3d.vec4_normalize(Vec4 v) -> Vec4'
+    },
+    {
+      label: 'mat4_zero',
+      summary: 'Returns a zero-filled 4x4 matrix.',
+      signature: 'math3d.mat4_zero() -> Mat4'
+    },
+    {
+      label: 'mat4_identity',
+      summary: 'Returns the 4x4 identity matrix.',
+      signature: 'math3d.mat4_identity() -> Mat4'
+    },
+    {
+      label: 'mat4_get',
+      summary: 'Reads the element at column `col`, row `row`.',
+      signature: 'math3d.mat4_get(Mat4 m, int col, int row) -> float'
+    },
+    {
+      label: 'mat4_set',
+      summary: 'Returns a copy with `value` stored at column `col`, row `row`.',
+      signature: 'math3d.mat4_set(Mat4 m, int col, int row, float value) -> Mat4'
+    },
+    {
+      label: 'mat4_transpose',
+      summary: 'Returns the transpose of a matrix.',
+      signature: 'math3d.mat4_transpose(Mat4 m) -> Mat4'
+    },
+    {
+      label: 'mat4_mul',
+      summary: 'Multiplies two matrices (`a * b`).',
+      signature: 'math3d.mat4_mul(Mat4 a, Mat4 b) -> Mat4'
+    },
+    {
+      label: 'mat4_mul_vec4',
+      summary: 'Transforms a `Vec4` by a matrix.',
+      signature: 'math3d.mat4_mul_vec4(Mat4 m, Vec4 v) -> Vec4'
+    },
+    {
+      label: 'mat4_translate',
+      summary: 'Returns a translation matrix for the vector `t`.',
+      signature: 'math3d.mat4_translate(Vec3 t) -> Mat4'
+    },
+    {
+      label: 'mat4_scale',
+      summary: 'Returns a scale matrix for the components of `s`.',
+      signature: 'math3d.mat4_scale(Vec3 s) -> Mat4'
+    },
+    {
+      label: 'mat4_rotate_x',
+      summary: 'Returns a rotation matrix around the X axis in radians.',
+      signature: 'math3d.mat4_rotate_x(float radians) -> Mat4'
+    },
+    {
+      label: 'mat4_rotate_y',
+      summary: 'Returns a rotation matrix around the Y axis in radians.',
+      signature: 'math3d.mat4_rotate_y(float radians) -> Mat4'
+    },
+    {
+      label: 'mat4_rotate_z',
+      summary: 'Returns a rotation matrix around the Z axis in radians.',
+      signature: 'math3d.mat4_rotate_z(float radians) -> Mat4'
+    },
+    {
+      label: 'mat4_rotate_axis',
+      summary: 'Returns a rotation matrix around `axis` by `radians`.',
+      signature: 'math3d.mat4_rotate_axis(Vec3 axis, float radians) -> Mat4'
+    },
+    {
+      label: 'perspective_vk',
+      summary: 'Right-handed Vulkan perspective projection (Y-down NDC, depth 0..1).',
+      signature: 'math3d.perspective_vk(float fov_rad, float aspect, float near_z, float far_z) -> Mat4'
+    },
+    {
+      label: 'look_at_vk',
+      summary: 'Right-handed look-at view matrix compatible with `perspective_vk`.',
+      signature: 'math3d.look_at_vk(Vec3 eye, Vec3 center, Vec3 up) -> Mat4'
+    }
+  ],
+  text_map: [
+    {
+      label: 'text_map_put',
+      summary: 'Inserts or replaces a value under a string key.',
+      signature: 'text_map.text_map_put<V>(borrow mut ptr hashmap.HashMap<string, V> map, string key, V value) -> bool',
+      example: 'text_map.text_map_put<int>(ages, "ada", 36);'
+    },
+    {
+      label: 'text_map_get',
+      summary: 'Looks up a value by string key.',
+      signature: 'text_map.text_map_get<V>(borrow ptr hashmap.HashMap<string, V> map, string key) -> option.Option<V>'
+    },
+    {
+      label: 'text_map_contains',
+      summary: 'Checks whether a key exists without copying the value.',
+      signature: 'text_map.text_map_contains<V>(borrow ptr hashmap.HashMap<string, V> map, string key) -> bool'
+    },
+    {
+      label: 'text_map_get_or',
+      summary: 'Returns the stored value or the supplied fallback when absent.',
+      signature: 'text_map.text_map_get_or<V>(borrow ptr hashmap.HashMap<string, V> map, string key, V fallback) -> V',
+      example: 'let int age = text_map.text_map_get_or<int>(ages, "ada", -1);'
+    },
+    {
+      label: 'text_map_len',
+      summary: 'Returns the number of entries in the map.',
+      signature: 'text_map.text_map_len<V>(borrow ptr hashmap.HashMap<string, V> map) -> int'
+    }
+  ],
+  random: [
+    {
+      label: 'Rng',
+      summary: 'Local-state Xoshiro256** PRNG class seeded via SplitMix64; not cryptographically secure.',
+      signature: 'random.Rng',
+      notes: 'Static `from_seed`, `from_entropy`, `new`, `with_stream` construct a value; instance methods advance the generator.'
+    },
+    {
+      label: 'splitmix64',
+      summary: 'SplitMix64 bijective 64-bit mixer / hash step.',
+      signature: 'random.splitmix64(uint64 x) -> uint64'
+    },
+    {
+      label: 'fnv1a_64',
+      summary: '64-bit FNV-1a hash of a UTF-8 string\'s raw bytes.',
+      signature: 'random.fnv1a_64(string data) -> uint64'
+    },
+    {
+      label: 'fnv1a_64_bytes',
+      summary: '64-bit FNV-1a hash of an arbitrary byte buffer.',
+      signature: 'random.fnv1a_64_bytes(borrow ptr list.List<uint8> data) -> uint64'
+    },
+    {
+      label: 'shuffle',
+      summary: 'Generic in-place Fisher-Yates shuffle over any `List<T>` using the supplied `Rng`.',
+      signature: 'random.shuffle<T>(borrow mut ptr Rng rng, borrow mut ptr list.List<T> items) -> void'
+    }
+  ],
+  Rng: [
+    {
+      label: 'from_seed',
+      summary: 'Creates a deterministic Xoshiro256** PRNG expanded from `seed` via SplitMix64.',
+      signature: 'random.Rng.from_seed(uint64 seed) -> Rng',
+      example: 'let rng = random.Rng.from_seed(42 as uint64);'
+    },
+    {
+      label: 'from_entropy',
+      summary: 'Creates a PRNG seeded from OS wall-clock, monotonic QPC and CPU cycle entropy.',
+      signature: 'random.Rng.from_entropy() -> Rng'
+    },
+    {
+      label: 'new',
+      summary: 'Backward-compatible constructor alias for `from_seed`.',
+      signature: 'random.Rng.new(uint64 seed) -> Rng',
+      example: 'let rng = random.Rng.new(42 as uint64);'
+    },
+    {
+      label: 'with_stream',
+      summary: 'Creates a deterministic PRNG on an independent sequence `stream`.',
+      signature: 'random.Rng.with_stream(uint64 seed, uint64 stream) -> Rng'
+    },
+    {
+      label: 'next_u64',
+      summary: 'Advances the 256-bit Xoshiro256** state and returns a 64-bit unsigned word.',
+      signature: 'random.Rng.next_u64() -> uint64'
+    },
+    {
+      label: 'next_u32',
+      summary: 'Returns the high 32 bits of the next output.',
+      signature: 'random.Rng.next_u32() -> uint32'
+    },
+    {
+      label: 'next_int',
+      summary: 'Unbiased rejection-sampled signed 64-bit integer in the inclusive interval [min_val, max_val].',
+      signature: 'random.Rng.next_int(int64 min_val, int64 max_val) -> int64'
+    },
+    {
+      label: 'range',
+      summary: 'Backward-compatible half-open integer draw in [min_val, max_val).',
+      signature: 'random.Rng.range(int min_val, int max_val) -> int',
+      example: 'let int v = self.rng.range(10, 20);'
+    },
+    {
+      label: 'next_float',
+      summary: 'Uniform float64 in [0.0, 1.0) using 53 random significand bits.',
+      signature: 'random.Rng.next_float() -> double'
+    },
+    {
+      label: 'next_double',
+      summary: 'Backward-compatible alias for `next_float()`.',
+      signature: 'random.Rng.next_double() -> double'
+    },
+    {
+      label: 'next_float_range',
+      summary: 'Uniform float64 in [min_val, max_val).',
+      signature: 'random.Rng.next_float_range(double min_val, double max_val) -> double'
+    },
+    {
+      label: 'next_bool',
+      summary: 'Bernoulli trial returning `true` with probability `prob` in [0.0, 1.0].',
+      signature: 'random.Rng.next_bool(double prob) -> bool'
+    },
+    {
+      label: 'shuffle_ints',
+      summary: 'In-place Fisher-Yates shuffle over a list of integers.',
+      signature: 'random.Rng.shuffle_ints(borrow mut ptr list.List<int> items) -> void'
+    }
+  ],
+  terminal: [
+    {
+      label: 'Terminal',
+      summary: 'Console controller bound to stdin/stdout handles with raw-mode, ANSI/color output and key polling.',
+      signature: 'terminal.Terminal',
+      notes: 'Static `new` creates a value; instance methods toggle raw mode, write ANSI sequences and poll keys.'
+    },
+    {
+      label: 'KeyEvent',
+      summary: 'High-level keyboard event returned by `Terminal.poll_key()`.',
+      signature: 'terminal.KeyEvent',
+      notes: 'Static `empty` returns a no-event value; accessors report presence, key state, code, character and modifiers.'
+    }
+  ],
+  Terminal: [
+    {
+      label: 'new',
+      summary: 'Initializes a `Terminal` bound to the current process stdin/stdout handles and snapshots their console modes.',
+      signature: 'terminal.Terminal.new() -> Terminal',
+      example: 'var terminal.Terminal term = terminal.Terminal.new();'
+    },
+    {
+      label: 'is_tty',
+      summary: 'Returns true when both stdin and stdout are attached to a live console.',
+      signature: 'terminal.Terminal.is_tty() -> bool'
+    },
+    {
+      label: 'is_raw_mode',
+      summary: 'Returns true when raw mode is currently active.',
+      signature: 'terminal.Terminal.is_raw_mode() -> bool'
+    },
+    {
+      label: 'enable_raw_mode',
+      summary: 'Enables raw input mode and VT processing on stdout for ANSI/24-bit color.',
+      signature: 'terminal.Terminal.enable_raw_mode() -> bool'
+    },
+    {
+      label: 'disable_raw_mode',
+      summary: 'Restores the original console input and output modes captured by `new()`.',
+      signature: 'terminal.Terminal.disable_raw_mode() -> bool'
+    },
+    {
+      label: 'flush',
+      summary: 'Flushes buffered ANSI/text output to the terminal immediately.',
+      signature: 'terminal.Terminal.flush() -> void'
+    },
+    {
+      label: 'write_ansi',
+      summary: 'Writes a raw string or ANSI escape sequence and flushes stdout.',
+      signature: 'terminal.Terminal.write_ansi(string seq) -> void'
+    },
+    {
+      label: 'clear_screen',
+      summary: 'Clears the viewport and moves the cursor to row 1, column 1.',
+      signature: 'terminal.Terminal.clear_screen() -> void'
+    },
+    {
+      label: 'move_cursor',
+      summary: 'Moves the terminal cursor to 1-based `(row, col)`.',
+      signature: 'terminal.Terminal.move_cursor(int32 row, int32 col) -> void'
+    },
+    {
+      label: 'set_fg_rgb',
+      summary: 'Sets 24-bit TrueColor foreground RGB `(r, g, b)`.',
+      signature: 'terminal.Terminal.set_fg_rgb(int32 r, int32 g, int32 b) -> void'
+    },
+    {
+      label: 'set_bg_rgb',
+      summary: 'Sets 24-bit TrueColor background RGB `(r, g, b)`.',
+      signature: 'terminal.Terminal.set_bg_rgb(int32 r, int32 g, int32 b) -> void'
+    },
+    {
+      label: 'reset_style',
+      summary: 'Resets all ANSI text attributes and colors to terminal defaults.',
+      signature: 'terminal.Terminal.reset_style() -> void'
+    },
+    {
+      label: 'hide_cursor',
+      summary: 'Hides the terminal cursor.',
+      signature: 'terminal.Terminal.hide_cursor() -> void'
+    },
+    {
+      label: 'show_cursor',
+      summary: 'Restores cursor visibility.',
+      signature: 'terminal.Terminal.show_cursor() -> void'
+    },
+    {
+      label: 'poll_key',
+      summary: 'Non-blocking keyboard poll returning the next `KEY_EVENT` or an empty `KeyEvent`.',
+      signature: 'terminal.Terminal.poll_key() -> KeyEvent',
+      example: 'let terminal.KeyEvent ev = term.poll_key();'
+    }
+  ],
+  KeyEvent: [
+    {
+      label: 'empty',
+      summary: 'Returns an empty event where `is_present()` is false.',
+      signature: 'terminal.KeyEvent.empty() -> KeyEvent'
+    },
+    {
+      label: 'is_present',
+      summary: 'Returns true when the event carries a real key press.',
+      signature: 'terminal.KeyEvent.is_present() -> bool'
+    },
+    {
+      label: 'is_key_down',
+      summary: 'Returns true when the key transition is a key-down.',
+      signature: 'terminal.KeyEvent.is_key_down() -> bool'
+    },
+    {
+      label: 'key_code',
+      summary: 'Returns the Win32 virtual-key code.',
+      signature: 'terminal.KeyEvent.key_code() -> uint16'
+    },
+    {
+      label: 'character',
+      summary: 'Returns the ASCII/Unicode character for the key.',
+      signature: 'terminal.KeyEvent.character() -> char'
+    },
+    {
+      label: 'modifiers',
+      summary: 'Returns the Win32 control-key state bitmask.',
+      signature: 'terminal.KeyEvent.modifiers() -> uint32'
     }
   ]
 };

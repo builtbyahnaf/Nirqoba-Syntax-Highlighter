@@ -232,6 +232,106 @@ test('qualified hover resolves bundled member documentation', () => {
 
 
 
+test('bundled data covers math3d, text_map, random and terminal', () => {
+  const { MEMBER_APIS } = require('../src/languageData');
+  const labelsFor = (line) => {
+    const context = getCompletionContext('', line, line.length);
+    return completionEntriesForContext(context).map((entry) => entry.label);
+  };
+
+  assert.equal(MEMBER_APIS.math3d.length, 38);
+  const math3d = labelsFor('math3d.');
+  for (const expected of ['Vec3', 'Vec4', 'Mat4', 'vec3_new', 'vec3_cross', 'mat4_identity', 'perspective_vk', 'look_at_vk']) {
+    assert.ok(math3d.includes(expected), `missing math3d member ${expected}`);
+  }
+  assert.equal(new Set(math3d).size, math3d.length, 'math3d members must be unique');
+
+  const textMap = labelsFor('text_map.');
+  assert.deepEqual(
+    [...textMap].sort(),
+    ['text_map_contains', 'text_map_get', 'text_map_get_or', 'text_map_len', 'text_map_put']
+  );
+
+  const random = labelsFor('random.');
+  for (const expected of ['Rng', 'splitmix64', 'fnv1a_64', 'fnv1a_64_bytes', 'shuffle']) {
+    assert.ok(random.includes(expected), `missing random member ${expected}`);
+  }
+  assert.equal(new Set(random).size, random.length, 'random members must be unique');
+
+  const rng = labelsFor('random.Rng.');
+  assert.equal(rng.length, 13);
+  for (const expected of ['from_seed', 'from_entropy', 'new', 'with_stream', 'next_u64', 'next_int', 'range', 'next_double', 'next_bool', 'shuffle_ints']) {
+    assert.ok(rng.includes(expected), `missing Rng member ${expected}`);
+  }
+
+  assert.deepEqual([...labelsFor('terminal.')].sort(), ['KeyEvent', 'Terminal']);
+
+  const terminal = labelsFor('terminal.Terminal.');
+  assert.equal(terminal.length, 15);
+  for (const expected of ['new', 'is_tty', 'enable_raw_mode', 'disable_raw_mode', 'flush', 'write_ansi', 'clear_screen', 'move_cursor', 'set_fg_rgb', 'set_bg_rgb', 'reset_style', 'hide_cursor', 'show_cursor', 'poll_key']) {
+    assert.ok(terminal.includes(expected), `missing Terminal member ${expected}`);
+  }
+
+  const keyEvent = labelsFor('terminal.KeyEvent.');
+  assert.deepEqual(
+    [...keyEvent].sort(),
+    ['character', 'empty', 'is_key_down', 'is_present', 'key_code', 'modifiers']
+  );
+
+  for (const [receiver, entries] of Object.entries(MEMBER_APIS)) {
+    const labels = entries.map((entry) => entry.label);
+    assert.equal(new Set(labels).size, labels.length, `${receiver} has duplicate member entries`);
+    assert.ok(entries.every((entry) => entry.summary && entry.signature), `${receiver} entries need summary and signature`);
+  }
+});
+
+test('module completion, type completion and hover expose the standard modules', () => {
+  const modules = completionEntriesForContext(getCompletionContext('', 'import ', 7)).map((entry) => entry.label);
+  for (const module of ['math3d', 'text_map', 'random', 'terminal']) {
+    assert.ok(modules.includes(module), `missing module completion ${module}`);
+    const doc = findDocumentation(module);
+    assert.ok(doc && doc.signature, `missing hover documentation for ${module}`);
+  }
+
+  const types = completionEntriesForContext(getCompletionContext('', 'let ', 4)).map((entry) => entry.label);
+  for (const type of ['Vec3', 'Vec4', 'Mat4', 'Rng', 'Terminal', 'KeyEvent']) {
+    assert.ok(types.includes(type), `missing type completion ${type}`);
+  }
+
+  const math3dLine = 'let math3d.Vec3 v = math3d.vec3_new(1.0 as float, 0.0 as float, 0.0 as float);';
+  const math3d = findDocumentationForLine(math3dLine, math3dLine.indexOf('Vec3') + 2);
+  assert.equal(math3d.label, 'math3d.Vec3');
+
+  const vec3New = findDocumentationForLine(math3dLine, math3dLine.indexOf('vec3_new') + 2);
+  assert.equal(vec3New.label, 'math3d.vec3_new');
+  assert.match(vec3New.signature, /math3d\.vec3_new\(float x, float y, float z\)/);
+
+  const textMapLine = 'let option.Option<int> found = text_map.text_map_get<int>(ages, "ada");';
+  const textMap = findDocumentationForLine(textMapLine, textMapLine.indexOf('text_map_get') + 2);
+  assert.equal(textMap.label, 'text_map.text_map_get');
+  assert.match(textMap.signature, /option\.Option<V>/);
+
+  const randomLine = 'let rng = random.Rng.from_seed(42 as uint64);';
+  const rngType = findDocumentationForLine(randomLine, randomLine.indexOf('Rng') + 1);
+  assert.equal(rngType.label, 'random.Rng');
+
+  const rngFactory = findDocumentationForLine(randomLine, randomLine.indexOf('from_seed') + 2);
+  assert.equal(rngFactory.label, 'Rng.from_seed');
+  assert.match(rngFactory.signature, /random\.Rng\.from_seed\(uint64 seed\) -> Rng/);
+
+  const terminalLine = 'var terminal.Terminal term = terminal.Terminal.new();';
+  const terminalType = findDocumentationForLine(terminalLine, terminalLine.indexOf('Terminal') + 1);
+  assert.equal(terminalType.label, 'terminal.Terminal');
+
+  const terminalNew = findDocumentationForLine(terminalLine, terminalLine.lastIndexOf('.new') + 2);
+  assert.equal(terminalNew.label, 'Terminal.new');
+
+  for (const word of ['propagate', 'comptime', 'readonly', 'static_assert']) {
+    const doc = findDocumentation(word);
+    assert.ok(doc && doc.summary, `missing hover documentation for ${word}`);
+  }
+});
+
 test('wordAt finds words and respects boundaries', () => {
   const line = 'let int value = 1;';
   assert.equal(wordAt(line, 4), 'int');
