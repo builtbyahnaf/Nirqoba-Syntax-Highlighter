@@ -16,6 +16,14 @@ const {
   diagnoseTypeAliases,
   diagnoseSelf
 } = require('./diagnosticSymbols');
+const {
+  diagnoseDeclarationRules,
+  diagnoseVisibilityMisuse,
+  diagnoseInterfaceMethodBodies,
+  diagnoseRequiredMethodBodies,
+  diagnoseModuleAndImports,
+  diagnoseMainSignature
+} = require('./diagnosticDeclarations');
 
 function diagnosticKey(diagnostic) {
   const { start, end } = diagnostic.range;
@@ -47,19 +55,69 @@ function deduplicate(diagnostics) {
   return unique;
 }
 
-function diagnoseIndex(index) {
-  return deduplicate([
-    ...diagnoseStructural(index),
-    ...diagnoseSymbols(index)
-  ]);
+const DEFAULT_DIAGNOSTIC_OPTIONS = Object.freeze({
+  enabled: true,
+  structural: true,
+  declaration: true,
+  reference: true,
+  showInformation: true
+});
+
+const DIAGNOSTIC_OPTION_KEYS = Object.keys(DEFAULT_DIAGNOSTIC_OPTIONS);
+
+function normalizeDiagnosticOptions(options) {
+  const source = options && typeof options === 'object' ? options : {};
+  const normalized = {};
+  for (const key of DIAGNOSTIC_OPTION_KEYS) {
+    normalized[key] = typeof source[key] === 'boolean'
+      ? source[key]
+      : DEFAULT_DIAGNOSTIC_OPTIONS[key];
+  }
+  return normalized;
+}
+
+function diagnosticOptionsKey(options) {
+  const normalized = normalizeDiagnosticOptions(options);
+  return DIAGNOSTIC_OPTION_KEYS.map((key) => (normalized[key] ? '1' : '0')).join('');
+}
+
+function diagnoseIndex(index, options) {
+  const normalized = normalizeDiagnosticOptions(options);
+  if (!normalized.enabled) {
+    return [];
+  }
+
+  const diagnostics = [];
+  if (normalized.structural) {
+    diagnostics.push(...diagnoseStructural(index));
+  }
+  if (normalized.declaration) {
+    diagnostics.push(
+      ...diagnoseDuplicates(index),
+      ...diagnoseImpls(index),
+      ...diagnoseTypeAliases(index),
+      ...diagnoseDeclarationRules(index)
+    );
+  }
+  if (normalized.reference) {
+    diagnostics.push(...diagnoseSelf(index));
+  }
+
+  const filtered = normalized.showInformation
+    ? diagnostics
+    : diagnostics.filter((diagnostic) => diagnostic.severity !== 'information');
+  return deduplicate(filtered);
 }
 
 function analyze(text, options = {}) {
-  return diagnoseIndex(buildSymbolIndex(text, { documentId: options.documentId }));
+  return diagnoseIndex(buildSymbolIndex(text, { documentId: options.documentId }), options);
 }
 
 module.exports = {
   CATALOG,
+  DEFAULT_DIAGNOSTIC_OPTIONS,
+  normalizeDiagnosticOptions,
+  diagnosticOptionsKey,
   analyze,
   diagnoseIndex,
   diagnoseStructural,
@@ -71,5 +129,11 @@ module.exports = {
   diagnoseDuplicates,
   diagnoseImpls,
   diagnoseTypeAliases,
-  diagnoseSelf
+  diagnoseSelf,
+  diagnoseDeclarationRules,
+  diagnoseVisibilityMisuse,
+  diagnoseInterfaceMethodBodies,
+  diagnoseRequiredMethodBodies,
+  diagnoseModuleAndImports,
+  diagnoseMainSignature
 };
