@@ -54,7 +54,7 @@ test('line, block and documentation comments are separated', async () => {
 
 test('block comments end at the first closing token', async () => {
   const tokens = await tokenizeLine('/* outer /* inner */ let int x = 1;');
-  assertTokenScope(tokens, 'let', 'storage.type.binding.nirqoba');
+  assertTokenScope(tokens, 'let', 'variable.other.binding.nirqoba');
 });
 
 test('strings, escapes and invalid escapes are recognised', async () => {
@@ -72,7 +72,7 @@ test('strings, escapes and invalid escapes are recognised', async () => {
 test('unterminated strings stop at the end of the line', async () => {
   const lines = await tokenizeText('let string s = "open\nlet int x = 1;');
   assertTokenScope(lines[0], 'open', 'string.quoted.double.nirqoba');
-  assertTokenScope(lines[1], 'let', 'storage.type.binding.nirqoba');
+  assertTokenScope(lines[1], 'let', 'variable.other.binding.nirqoba');
 });
 
 test('character literals and their escapes are recognised', async () => {
@@ -129,7 +129,7 @@ test('function and type declarations are recognised', async () => {
   tokens = await tokenizeLine('type Handle = ptr void;');
   assertTokenScope(tokens, 'type', 'storage.type.declaration.nirqoba');
   assertTokenScope(tokens, 'Handle', 'entity.name.type.nirqoba');
-  assertTokenScope(tokens, 'ptr', 'storage.modifier.ownership.nirqoba');
+  assertTokenScope(tokens, 'ptr', 'variable.other.ownership.nirqoba');
   assertTokenScope(tokens, 'void', 'storage.type.primitive.nirqoba');
 
   tokens = await tokenizeLine('T function identity<T>(T value) {');
@@ -140,15 +140,15 @@ test('function and type declarations are recognised', async () => {
   assertTokenScope(tokens, 'Sized', 'entity.name.type.nirqoba');
 });
 
-test('visibility, storage and calling convention modifiers are separate', async () => {
+test('visibility, static and calling convention modifiers are separate', async () => {
   const tokens = await tokenizeLine('public static function new(int start) -> Counter {');
-  assertTokenScope(tokens, 'public', 'storage.modifier.visibility.nirqoba');
+  assertTokenScope(tokens, 'public', 'entity.name.type.visibility.nirqoba');
   assertTokenScope(tokens, 'static', 'storage.modifier.static.nirqoba');
   assertTokenScope(tokens, '->', 'keyword.operator.arrow.nirqoba');
   assertTokenScope(tokens, 'Counter', 'entity.name.type.nirqoba');
 
   const staticToken = findToken(tokens, 'static');
-  assert.ok(!staticToken.scopes.includes('storage.modifier.visibility.nirqoba'));
+  assert.ok(!staticToken.scopes.includes('entity.name.type.visibility.nirqoba'));
 
   const ffi = await tokenizeLine('extern "C" __stdcall void function Sleep(uint32 ms);');
   assertTokenScope(ffi, 'extern', 'storage.modifier.extern.nirqoba');
@@ -157,27 +157,69 @@ test('visibility, storage and calling convention modifiers are separate', async 
   assertTokenScope(ffi, 'Sleep', 'entity.name.function.nirqoba');
 });
 
+test('access, operational and binding keywords use distinct theme-safe scope families', async () => {
+  const declaration = await tokenizeLine('public let int count = 1;');
+  assertTokenScope(declaration, 'public', 'entity.name.type.visibility.nirqoba');
+  assertTokenScope(declaration, 'let', 'variable.other.binding.nirqoba');
+
+  const pointer = await tokenizeLine('public ptr int address = nullptr;');
+  assertTokenScope(pointer, 'public', 'entity.name.type.visibility.nirqoba');
+  assertTokenScope(pointer, 'ptr', 'variable.other.ownership.nirqoba');
+
+  const control = await tokenizeLine('if (ready) { return 1; } else { const int fallback = 2; }');
+  assertTokenScope(control, 'if', 'keyword.control.nirqoba');
+  assertTokenScope(control, 'return', 'keyword.control.nirqoba');
+  assertTokenScope(control, 'else', 'keyword.control.nirqoba');
+  assertTokenScope(control, 'const', 'variable.other.binding.nirqoba');
+
+  const errorFlow = await tokenizeLine('attempt work() fetch_error { error_type Boom: fallback 0; };');
+  for (const word of ['attempt', 'fetch_error', 'error_type', 'fallback']) {
+    assertTokenScope(errorFlow, word, 'keyword.control.exception.nirqoba');
+  }
+
+  for (const [tokens, text, family] of [
+    [declaration, 'public', 'keyword.control.'],
+    [declaration, 'public', 'variable.other.'],
+    [declaration, 'let', 'keyword.control.'],
+    [declaration, 'let', 'entity.name.type.'],
+    [pointer, 'ptr', 'keyword.control.'],
+    [pointer, 'ptr', 'entity.name.type.'],
+    [control, 'if', 'entity.name.type.'],
+    [control, 'if', 'variable.other.'],
+    [errorFlow, 'attempt', 'entity.name.type.'],
+    [errorFlow, 'attempt', 'variable.other.']
+  ]) {
+    const token = findToken(tokens, text);
+    assert.ok(token, `missing token ${text}`);
+    assert.equal(
+      token.scopes.some((scope) => scope.startsWith(family)),
+      false,
+      `${text} must not enter the ${family} family (scopes: ${token.scopes.join(', ')})`
+    );
+  }
+});
+
 test('ownership and pointer modifiers are recognised', async () => {
   let tokens = await tokenizeLine('void function f(borrow mut ptr Game g) {');
-  assertTokenScope(tokens, 'borrow', 'storage.modifier.ownership.nirqoba');
-  assertTokenScope(tokens, 'mut', 'storage.modifier.ownership.nirqoba');
-  assertTokenScope(tokens, 'ptr', 'storage.modifier.ownership.nirqoba');
+  assertTokenScope(tokens, 'borrow', 'variable.other.ownership.nirqoba');
+  assertTokenScope(tokens, 'mut', 'variable.other.ownership.nirqoba');
+  assertTokenScope(tokens, 'ptr', 'variable.other.ownership.nirqoba');
   assertTokenScope(tokens, 'Game', 'entity.name.type.nirqoba');
 
   tokens = await tokenizeLine('public owned ptr item;');
-  assertTokenScope(tokens, 'owned', 'storage.modifier.ownership.nirqoba');
+  assertTokenScope(tokens, 'owned', 'variable.other.ownership.nirqoba');
 });
 
 test('manual and managed ownership qualifiers are recognised in every valid context', async () => {
   let tokens = await tokenizeLine('manual ptr Node head;');
-  assertTokenScope(tokens, 'manual', 'storage.modifier.ownership.nirqoba');
-  assertTokenScope(tokens, 'ptr', 'storage.modifier.ownership.nirqoba');
+  assertTokenScope(tokens, 'manual', 'variable.other.ownership.nirqoba');
+  assertTokenScope(tokens, 'ptr', 'variable.other.ownership.nirqoba');
 
   tokens = await tokenizeLine('managed ptr Node head;');
-  assertTokenScope(tokens, 'managed', 'storage.modifier.ownership.nirqoba');
+  assertTokenScope(tokens, 'managed', 'variable.other.ownership.nirqoba');
 
   tokens = await tokenizeLine('void function take(managed Node node) {');
-  assertTokenScope(tokens, 'managed', 'storage.modifier.ownership.nirqoba');
+  assertTokenScope(tokens, 'managed', 'variable.other.ownership.nirqoba');
 
   tokens = await tokenizeLine('managed<Payload> payload;');
   assertTokenScope(tokens, 'managed', 'support.type.memory.nirqoba');
@@ -187,11 +229,11 @@ test('manual and managed ownership qualifiers are recognised in every valid cont
   assertTokenScope(tokens, 'manual', 'support.type.memory.nirqoba');
 
   tokens = await tokenizeLine('let int manual = 5;');
-  assertNoScope(tokens, 'storage.modifier.ownership.nirqoba');
+  assertNoScope(tokens, 'variable.other.ownership.nirqoba');
 
   const lines = await tokenizeText('// managed<Payload> manual ptr Node\nlet string s = "managed ptr manual";');
   for (const line of lines) {
-    assertNoScope(line, 'storage.modifier.ownership.nirqoba');
+    assertNoScope(line, 'variable.other.ownership.nirqoba');
     assertNoScope(line, 'support.type.memory.nirqoba');
   }
 });

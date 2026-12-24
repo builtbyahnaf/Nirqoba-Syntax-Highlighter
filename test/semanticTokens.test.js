@@ -55,7 +55,23 @@ test('semantic token legend is stable, unique and canonical', () => {
   assert.ok(TOKEN_TYPES.includes('variable'));
   assert.ok(TOKEN_TYPES.includes('property'));
   assert.ok(TOKEN_TYPES.includes('method'));
-  assert.ok(TOKEN_TYPES.includes('modifier'));
+  assert.deepEqual(TOKEN_TYPES, [
+    'namespace',
+    'type',
+    'class',
+    'enum',
+    'interface',
+    'struct',
+    'typeParameter',
+    'parameter',
+    'variable',
+    'property',
+    'enumMember',
+    'function',
+    'method'
+  ]);
+  assert.equal(TOKEN_TYPES.includes('keyword'), false, 'grammar keywords stay owned by TextMate');
+  assert.equal(TOKEN_TYPES.includes('modifier'), false, 'grammar modifiers stay owned by TextMate');
   assert.deepEqual(TOKEN_MODIFIERS, ['declaration', 'readonly', 'static', 'defaultLibrary']);
   for (const tokenType of TOKEN_TYPES) {
     assert.equal(tokenTypeIndex(tokenType) >= 0, true);
@@ -66,7 +82,7 @@ test('semantic token legend is stable, unique and canonical', () => {
 test('showcase document distinguishes declarations, references and builtins', () => {
   const index = buildSymbolIndex(showcase);
   const tokens = computeSemanticTokens(index);
-  assert.equal(tokens.length, 50);
+  assert.equal(tokens.length, 45);
 
   assert.deepEqual(
     { type: tokenAt(showcase, tokens, 'editor_showcase').tokenType, modifiers: tokenAt(showcase, tokens, 'editor_showcase').tokenModifiers },
@@ -83,16 +99,21 @@ test('showcase document distinguishes declarations, references and builtins', ()
   assert.equal(genericDecl.tokenType, 'typeParameter');
   assert.deepEqual(genericDecl.tokenModifiers, ['declaration']);
 
-  const publicModifier = tokens.find((token) => token.line === 7 && token.character === 4);
-  assert.equal(publicModifier.tokenType, 'modifier');
-  assert.deepEqual(publicModifier.tokenModifiers, ['declaration']);
+  assert.equal(
+    tokens.find((token) => token.line === 7 && token.character === 4),
+    undefined,
+    'public is owned by the grammar, not semantic tokens'
+  );
 
   const valueField = tokens.find((token) => token.line === 7 && token.character === 13);
   assert.equal(valueField.tokenType, 'property');
   assert.deepEqual(valueField.tokenModifiers, ['declaration']);
 
-  const staticModifier = tokens.find((token) => token.line === 15 && token.character === 11);
-  assert.equal(staticModifier.tokenType, 'modifier');
+  assert.equal(
+    tokens.find((token) => token.line === 15 && token.character === 11),
+    undefined,
+    'static is owned by the grammar, not semantic tokens'
+  );
   const zero = tokens.find((token) => token.line === 15 && token.character === 31);
   assert.equal(zero.tokenType, 'method');
   assert.deepEqual(zero.tokenModifiers, ['declaration', 'static']);
@@ -132,6 +153,69 @@ test('showcase document distinguishes declarations, references and builtins', ()
   assert.deepEqual(currentDecl.tokenModifiers, ['declaration']);
   const currentUse = tokens.find((token) => token.line === 35 && token.character === 16);
   assert.equal(currentUse, undefined);
+});
+
+test('semantic tokens never claim grammar keywords or modifiers', () => {
+  const text = [
+    'module keywords;',
+    'public struct Box {',
+    '    private int value;',
+    '    public static int function make(int n) {',
+    '        let int a = n;',
+    '        var int b = a;',
+    '        const int c = 1;',
+    '        let ptr int address = &a;',
+    '        if (b > c) { return b; } else { return a; }',
+    '    }',
+    '}',
+    'int function run() {',
+    '    let Box box = Box { value: 1 };',
+    '    attempt make(1) fetch_error {',
+    '        error_type Boom: fallback 0;',
+    '    };',
+    '    return 0;',
+    '}'
+  ].join('\n');
+  const index = buildSymbolIndex(text);
+  const tokens = computeSemanticTokens(index);
+  assert.ok(tokens.length > 0);
+  assert.equal(tokens.some((token) => token.tokenType === 'keyword' || token.tokenType === 'modifier'), false);
+
+  const claimed = new Set(tokens.map((token) => `${token.line}:${token.character}`));
+  const lines = text.split('\n');
+  const words = [
+    'public', 'private', 'protected', 'static', 'let', 'var', 'const', 'ptr',
+    'if', 'else', 'return', 'attempt', 'fetch_error', 'error_type', 'fallback'
+  ];
+  let checked = 0;
+  for (let line = 0; line < lines.length; line += 1) {
+    for (let column = 0; column < lines[line].length; column += 1) {
+      if (column > 0 && /[A-Za-z0-9_]/.test(lines[line][column - 1])) {
+        continue;
+      }
+      for (const word of words) {
+        if (
+          lines[line].startsWith(word, column) &&
+          !/[A-Za-z0-9_]/.test(lines[line][column + word.length] || '')
+        ) {
+          checked += 1;
+          assert.equal(
+            claimed.has(`${line}:${column}`),
+            false,
+            `keyword ${word} at ${line}:${column} must stay owned by the grammar`
+          );
+        }
+      }
+    }
+  }
+  assert.ok(checked >= 15, `expected to inspect keywords, inspected ${checked}`);
+
+  const publicToken = tokens.find((token) => token.line === 1 && token.character === 0);
+  assert.equal(publicToken, undefined);
+  const boxDecl = tokenAt(text, tokens, 'Box', 0);
+  assert.equal(boxDecl.tokenType, 'struct');
+  const letBinding = tokenAt(text, tokens, 'address', 0);
+  assert.equal(letBinding.tokenType, 'variable');
 });
 
 test('semantic tokens honor shadowing, nested scopes and declaration kinds', () => {

@@ -1,0 +1,17 @@
+{
+  "name": "Synthetic Nord style fixture",
+  "type": "dark",
+  "tokenColors": [
+    { "scope": "comment", "settings": { "foreground": "#616E88", "fontStyle": "italic" } },
+    { "scope": "string", "settings": { "foreground": "#A3BE8C" } },
+    { "scope": "constant.numeric", "settings": { "foreground": "#B48EAD" } },
+    { "scope": "keyword.control", "settings": { "foreground": "#81A1C1" } },
+    { "scope": ["keyword", "storage", "storage.type", "storage.modifier"], "settings": { "foreground": "#81A1C1" } },
+    { "scope": "entity.name.type", "settings": { "foreground": "#8FBCBB" } },
+    { "scope": "variable", "settings": { "foreground": "#D8DEE9" } },
+    { "scope": "variable.language", "settings": { "foreground": "#81A1C1" } },
+    { "scope": "entity.name.function", "settings": { "foreground": "#88C0D0" } },
+    { "scope": "support.function", "settings": { "foreground": "#88C0D0" } },
+    { "scope": "keyword.operator", "settings": { "foreground": "#81A1C1" } }
+  ]
+}

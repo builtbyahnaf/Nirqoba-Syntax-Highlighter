@@ -1,0 +1,17 @@
+{
+  "name": "Synthetic GitHub Light style fixture",
+  "type": "light",
+  "tokenColors": [
+    { "scope": "comment", "settings": { "foreground": "#6A737D" } },
+    { "scope": "string", "settings": { "foreground": "#032F62" } },
+    { "scope": "constant.numeric", "settings": { "foreground": "#005CC5" } },
+    { "scope": "keyword.control", "settings": { "foreground": "#D73A49" } },
+    { "scope": ["keyword", "storage", "storage.type", "storage.modifier"], "settings": { "foreground": "#D73A49" } },
+    { "scope": "entity.name.type", "settings": { "foreground": "#005CC5", "fontStyle": "bold" } },
+    { "scope": "variable", "settings": { "foreground": "#24292E" } },
+    { "scope": "variable.language", "settings": { "foreground": "#D73A49" } },
+    { "scope": "entity.name.function", "settings": { "foreground": "#6F42C1" } },
+    { "scope": "support.function", "settings": { "foreground": "#6F42C1" } },
+    { "scope": "keyword.operator", "settings": { "foreground": "#D73A49" } }
+  ]
+}

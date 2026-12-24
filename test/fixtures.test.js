@@ -182,12 +182,12 @@ test('expanded fixtures highlight ownership, generics, stdlib and literals in co
 
   const ownedLine = ownership.find((line) => line.includes('owned ptr Node function make_node'));
   tokens = await tokenizeLine(ownedLine);
-  assertTokenScope(tokens, 'owned', 'storage.modifier.ownership.nirqoba');
+  assertTokenScope(tokens, 'owned', 'variable.other.ownership.nirqoba');
 
   const borrowLine = ownership.find((line) => line.includes('borrow mut ptr Node'));
   tokens = await tokenizeLine(borrowLine);
-  assertTokenScope(tokens, 'borrow', 'storage.modifier.ownership.nirqoba');
-  assertTokenScope(tokens, 'mut', 'storage.modifier.ownership.nirqoba');
+  assertTokenScope(tokens, 'borrow', 'variable.other.ownership.nirqoba');
+  assertTokenScope(tokens, 'mut', 'variable.other.ownership.nirqoba');
 
   const readonlyLine = ownership.find((line) => line.includes('readonly int& source'));
   tokens = await tokenizeLine(readonlyLine);
@@ -196,7 +196,7 @@ test('expanded fixtures highlight ownership, generics, stdlib and literals in co
   const registerLine = ownership.find((line) => line.includes('register let int base'));
   tokens = await tokenizeLine(registerLine);
   assertTokenScope(tokens, 'register', 'storage.modifier.register.nirqoba');
-  assertTokenScope(tokens, 'let', 'storage.type.binding.nirqoba');
+  assertTokenScope(tokens, 'let', 'variable.other.binding.nirqoba');
 
   const generics = expandedFixtures.find(({ name }) => name === 'generics.nrqba').text.split('\n');
   const whereLine = generics.find((line) => line.includes('where T: Describable + Sized {'));
@@ -204,7 +204,7 @@ test('expanded fixtures highlight ownership, generics, stdlib and literals in co
   assertTokenScope(tokens, 'where', 'keyword.other.where.nirqoba');
 
   tokens = await tokenizeLine('const int C = add_n<4>(9);');
-  assertTokenScope(tokens, 'const', 'storage.type.binding.nirqoba');
+  assertTokenScope(tokens, 'const', 'variable.other.binding.nirqoba');
   assertTokenScope(tokens, 'int', 'storage.type.primitive.nirqoba');
 
   const stdlib = expandedFixtures.find(({ name }) => name === 'stdlib_usage.nrqba').text.split('\n');
@@ -222,9 +222,9 @@ test('expanded fixtures highlight ownership, generics, stdlib and literals in co
   tokens = await tokenizeLine(literalLine);
   assertNoScope(tokens, 'keyword.operator.propagation.nirqoba');
   assertNoScope(tokens, 'keyword.operator.range.nirqoba');
-  assertNoScope(tokens, 'storage.modifier.ownership.nirqoba');
+  assertNoScope(tokens, 'variable.other.ownership.nirqoba');
   assertNoScope(tokens, 'comment.line.double-slash.nirqoba');
-  assertTokenScope(tokens, 'const', 'storage.type.binding.nirqoba');
+  assertTokenScope(tokens, 'const', 'variable.other.binding.nirqoba');
   assert.ok(tokens.some((token) => token.scopes.includes('string.quoted.double.nirqoba')));
 
   const commentLine = '// propagate 0..=3 managed ptr Node "not a string"';

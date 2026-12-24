@@ -1,0 +1,18 @@
+{
+  "name": "Synthetic Dark+ style fixture",
+  "type": "dark",
+  "tokenColors": [
+    { "scope": ["comment", "punctuation.definition.comment"], "settings": { "foreground": "#6A9955" } },
+    { "scope": "string", "settings": { "foreground": "#CE9178" } },
+    { "scope": "constant.numeric", "settings": { "foreground": "#B5CEA8" } },
+    { "scope": "keyword.control", "settings": { "foreground": "#C586C0" } },
+    { "scope": "keyword", "settings": { "foreground": "#569CD6" } },
+    { "scope": ["storage", "storage.type", "storage.modifier"], "settings": { "foreground": "#569CD6" } },
+    { "scope": "entity.name.type", "settings": { "foreground": "#4EC9B0" } },
+    { "scope": ["variable", "variable.other"], "settings": { "foreground": "#9CDCFE" } },
+    { "scope": "variable.language", "settings": { "foreground": "#569CD6" } },
+    { "scope": "entity.name.function", "settings": { "foreground": "#DCDCAA" } },
+    { "scope": "support.function", "settings": { "foreground": "#DCDCAA" } },
+    { "scope": "keyword.operator", "settings": { "foreground": "#D4D4D4" } }
+  ]
+}

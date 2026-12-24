@@ -1,0 +1,18 @@
+{
+  "name": "Synthetic Light+ style fixture",
+  "type": "light",
+  "tokenColors": [
+    { "scope": ["comment", "punctuation.definition.comment"], "settings": { "foreground": "#008000" } },
+    { "scope": "string", "settings": { "foreground": "#A31515" } },
+    { "scope": "constant.numeric", "settings": { "foreground": "#098658" } },
+    { "scope": "keyword.control", "settings": { "foreground": "#AF00DB" } },
+    { "scope": "keyword", "settings": { "foreground": "#0000FF" } },
+    { "scope": ["storage", "storage.type", "storage.modifier"], "settings": { "foreground": "#0000FF" } },
+    { "scope": "entity.name.type", "settings": { "foreground": "#267F99" } },
+    { "scope": ["variable", "variable.other"], "settings": { "foreground": "#001080" } },
+    { "scope": "variable.language", "settings": { "foreground": "#0000FF" } },
+    { "scope": "entity.name.function", "settings": { "foreground": "#795E26" } },
+    { "scope": "support.function", "settings": { "foreground": "#795E26" } },
+    { "scope": "keyword.operator", "settings": { "foreground": "#000000" } }
+  ]
+}

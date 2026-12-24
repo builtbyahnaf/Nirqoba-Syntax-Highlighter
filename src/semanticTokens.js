@@ -25,9 +25,7 @@ const TOKEN_TYPES = [
   'property',
   'enumMember',
   'function',
-  'method',
-  'keyword',
-  'modifier'
+  'method'
 ];
 
 const TOKEN_MODIFIERS = ['declaration', 'readonly', 'static', 'defaultLibrary'];
@@ -126,9 +124,9 @@ function computeSemanticTokens(index) {
     for (const generic of structure.generics) {
       push(tokenAt(generic.startOffset), 'typeParameter', ['declaration']);
     }
-    for (const modifier of structure.modifiers) {
-      push(tokenAt(modifier.startOffset), 'modifier', ['declaration']);
-    }
+    // Grammar keywords (access modifiers, bindings, operational keywords) stay
+    // owned by the TextMate grammar so theme scopes apply without semantic
+    // token overrides.
   }
 
   for (const binding of table.bindings) {

@@ -1,0 +1,17 @@
+{
+  "name": "Synthetic One Dark style fixture",
+  "type": "dark",
+  "tokenColors": [
+    { "scope": "comment", "settings": { "foreground": "#5C6370", "fontStyle": "italic" } },
+    { "scope": "string", "settings": { "foreground": "#98C379" } },
+    { "scope": "constant.numeric", "settings": { "foreground": "#D19A66" } },
+    { "scope": "keyword.control", "settings": { "foreground": "#C678DD" } },
+    { "scope": ["keyword", "storage", "storage.type", "storage.modifier"], "settings": { "foreground": "#C678DD" } },
+    { "scope": "entity.name.type", "settings": { "foreground": "#E5C07B" } },
+    { "scope": ["variable", "variable.other"], "settings": { "foreground": "#E06C75" } },
+    { "scope": "variable.language", "settings": { "foreground": "#E06C75" } },
+    { "scope": "entity.name.function", "settings": { "foreground": "#61AFEF" } },
+    { "scope": "support.function", "settings": { "foreground": "#61AFEF" } },
+    { "scope": "keyword.operator", "settings": { "foreground": "#ABB2BF" } }
+  ]
+}

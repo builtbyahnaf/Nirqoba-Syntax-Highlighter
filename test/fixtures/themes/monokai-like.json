@@ -1,0 +1,17 @@
+{
+  "name": "Synthetic Monokai style fixture",
+  "type": "dark",
+  "tokenColors": [
+    { "scope": "comment", "settings": { "foreground": "#75715E" } },
+    { "scope": "string", "settings": { "foreground": "#E6DB74" } },
+    { "scope": "constant.numeric", "settings": { "foreground": "#AE81FF" } },
+    { "scope": "keyword.control", "settings": { "foreground": "#F92672" } },
+    { "scope": ["keyword", "storage", "storage.type", "storage.modifier"], "settings": { "foreground": "#F92672" } },
+    { "scope": "entity.name.type", "settings": { "foreground": "#A6E22E", "fontStyle": "underline" } },
+    { "scope": "variable", "settings": { "foreground": "#F8F8F2" } },
+    { "scope": "variable.language", "settings": { "foreground": "#F8F8F2" } },
+    { "scope": "entity.name.function", "settings": { "foreground": "#A6E22E" } },
+    { "scope": "support.function", "settings": { "foreground": "#A6E22E" } },
+    { "scope": "keyword.operator", "settings": { "foreground": "#F92672" } }
+  ]
+}

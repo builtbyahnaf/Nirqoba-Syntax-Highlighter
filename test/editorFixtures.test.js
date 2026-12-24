@@ -106,7 +106,7 @@ test('showcase fixture drives signatures, folding and semantic declarations', ()
   const text = loadFixture('editor_showcase.nrqba');
   assert.deepEqual(analyze(text), []);
   const index = buildSymbolIndex(text);
-  assert.equal(computeSemanticTokens(index).length, 50);
+  assert.equal(computeSemanticTokens(index).length, 45);
   assert.deepEqual(computeFoldingRanges(index), [
     { start: 2, end: 3 },
     { start: 6, end: 18 },
@@ -193,10 +193,10 @@ test('formatting fixture matches its snapshot and the snapshot is stable', () =>
   assert.equal(formatDocument(expected), expected);
   assert.deepEqual(analyze(source), []);
   assert.deepEqual(analyze(expected), []);
-  assert.equal(computeSemanticTokens(buildSymbolIndex(source)).length, 51);
+  assert.equal(computeSemanticTokens(buildSymbolIndex(source)).length, 49);
   assert.equal(
     computeSemanticTokens(buildSymbolIndex(expected)).length,
-    51
+    49
   );
   assert.deepEqual(
     computeFoldingRanges(buildSymbolIndex(source)),

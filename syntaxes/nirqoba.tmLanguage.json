@@ -286,11 +286,11 @@
           "match": "\\b(struct|enum|class|trait|interface|type)\\b"
         },
         {
-          "name": "storage.type.binding.nirqoba",
+          "name": "variable.other.binding.nirqoba",
           "match": "\\b(let|var|const)\\b"
         },
         {
-          "name": "storage.modifier.visibility.nirqoba",
+          "name": "entity.name.type.visibility.nirqoba",
           "match": "\\b(public|private|protected)\\b"
         },
         {
@@ -321,33 +321,33 @@
           "name": "meta.ownership.resource.nirqoba",
           "match": "\\b(owned|borrow)(?:\\s+(mut))?\\s+(file|socket|mutex|mapping|secure)\\b",
           "captures": {
-            "1": { "name": "storage.modifier.ownership.nirqoba" },
-            "2": { "name": "storage.modifier.ownership.nirqoba" },
+            "1": { "name": "variable.other.ownership.nirqoba" },
+            "2": { "name": "variable.other.ownership.nirqoba" },
             "3": { "name": "storage.modifier.resource.nirqoba" }
           }
         },
         {
-          "name": "storage.modifier.ownership.nirqoba",
+          "name": "variable.other.ownership.nirqoba",
           "match": "\\b(owned)(?=\\s+(?:ptr|file|socket|mutex|mapping|secure)\\b)"
         },
         {
-          "name": "storage.modifier.ownership.nirqoba",
+          "name": "variable.other.ownership.nirqoba",
           "match": "\\b(borrow|shared|out)(?=\\s+[A-Za-z_])"
         },
         {
-          "name": "storage.modifier.ownership.nirqoba",
+          "name": "variable.other.ownership.nirqoba",
           "match": "\\b(manual)(?=\\s+(?:ptr\\b|[A-Za-z_]))"
         },
         {
-          "name": "storage.modifier.ownership.nirqoba",
+          "name": "variable.other.ownership.nirqoba",
           "match": "\\b(managed)(?=\\s+(?:ptr\\b|[A-Za-z_]))"
         },
         {
-          "name": "storage.modifier.ownership.nirqoba",
+          "name": "variable.other.ownership.nirqoba",
           "match": "\\b(ptr)(?=\\s+[A-Za-z_(])"
         },
         {
-          "name": "storage.modifier.ownership.nirqoba",
+          "name": "variable.other.ownership.nirqoba",
           "match": "\\b(mut)(?=\\s+[A-Za-z_])"
         }
       ]

@@ -1,0 +1,17 @@
+{
+  "name": "Synthetic Night Owl style fixture",
+  "type": "dark",
+  "tokenColors": [
+    { "scope": "comment", "settings": { "foreground": "#637777", "fontStyle": "italic" } },
+    { "scope": "string", "settings": { "foreground": "#ECC48D" } },
+    { "scope": "constant.numeric", "settings": { "foreground": "#F78C6C" } },
+    { "scope": "keyword.control", "settings": { "foreground": "#C792EA", "fontStyle": "italic" } },
+    { "scope": ["keyword", "storage", "storage.type", "storage.modifier"], "settings": { "foreground": "#C792EA", "fontStyle": "italic" } },
+    { "scope": "entity.name.type", "settings": { "foreground": "#5F7E97" } },
+    { "scope": "variable", "settings": { "foreground": "#D6DEEB" } },
+    { "scope": "variable.language", "settings": { "foreground": "#7FDBCA", "fontStyle": "italic" } },
+    { "scope": "entity.name.function", "settings": { "foreground": "#C5E478" } },
+    { "scope": "support.function", "settings": { "foreground": "#82AAFF" } },
+    { "scope": "keyword.operator", "settings": { "foreground": "#7FDBCA" } }
+  ]
+}
