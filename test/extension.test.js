@@ -67,6 +67,13 @@ function resetDiagnosticSettings() {
   }
 }
 
+class Position {
+  constructor(line, character) {
+    this.line = line;
+    this.character = character;
+  }
+}
+
 class Range {
   constructor(startLine, startCharacter, endLine, endCharacter) {
     this.start = { line: startLine, character: startCharacter };
@@ -268,6 +275,7 @@ const DiagnosticSeverity = {
 };
 
 const fakeVscode = {
+  Position,
   Range,
   DocumentSymbol,
   CompletionItem,
@@ -437,6 +445,9 @@ function makeDocument(text, options = {}) {
       return { text: lines[line] || '' };
     },
     offsetAt(position) {
+      if (!(position instanceof Position)) {
+        throw new Error('Invalid argument');
+      }
       let offset = 0;
       for (let index = 0; index < position.line; index += 1) {
         offset += lines[index].length + 1;
@@ -465,6 +476,9 @@ function makeVersionedDocument(initialText, options = {}) {
       return { text: text.split(/\r?\n/)[line] || '' };
     },
     offsetAt(position) {
+      if (!(position instanceof Position)) {
+        throw new Error('Invalid argument');
+      }
       const lines = text.split(/\r?\n/);
       let offset = 0;
       for (let index = 0; index < position.line; index += 1) {
@@ -2032,6 +2046,53 @@ test('hover and definition providers resolve local, generic, parameter and self 
       makeDocument(text, { languageId: 'plaintext' }),
       { line: 5, character: copyCharacter }
     ),
+    undefined
+  );
+});
+
+test('providers pass real Position instances into strict TextDocument.offsetAt', () => {
+  const text = [
+    'module positions;',
+    'int function add(int left, int right) {',
+    '    return left + right;',
+    '}',
+    'int function main() {',
+    '    return add(1, 2);',
+    '}'
+  ].join('\n');
+  const document = makeDocument(text, {
+    uri: { scheme: 'file', fsPath: 'file:///strict-position.nrqba' }
+  });
+  assert.throws(() => document.offsetAt({ line: 0, character: 0 }), /Invalid argument/);
+  assert.equal(document.offsetAt(new Position(0, 0)), 0);
+
+  const providers = {
+    hover: registrations.find((entry) => entry.type === 'hover').provider,
+    definition: registrations.find((entry) => entry.type === 'definition').provider,
+    references: registrations.find((entry) => entry.type === 'references').provider,
+    rename: registrations.find((entry) => entry.type === 'rename').provider,
+    completion: registrations.find((entry) => entry.type === 'completion').provider,
+    signature: registrations.find((entry) => entry.type === 'signatureHelp').provider,
+    selection: registrations.find((entry) => entry.type === 'selectionRanges').provider
+  };
+  const lines = text.split('\n');
+  const target = {
+    line: 5,
+    character: lines[5].indexOf('add') + 1
+  };
+
+  assert.ok(providers.hover.provideHover(document, target));
+  assert.ok(providers.definition.provideDefinition(document, target));
+  assert.ok(
+    providers.references.provideReferences(document, target, { includeDeclaration: true }).length > 0
+  );
+  assert.ok(providers.rename.prepareRename(document, target));
+  assert.ok(providers.completion.provideCompletionItems(document, target).length > 0);
+  assert.ok(Array.isArray(providers.selection.provideSelectionRanges(document, [target])));
+  const callPosition = { line: 5, character: lines[5].indexOf('add(') + 'add('.length };
+  assert.ok(providers.signature.provideSignatureHelp(document, callPosition, {}));
+  assert.equal(
+    providers.hover.provideHover(makeDocument(text, { languageId: 'plaintext' }), target),
     undefined
   );
 });

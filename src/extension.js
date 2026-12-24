@@ -177,7 +177,11 @@ function clearDiagnostics(collection, document) {
 
 function positionOffset(document, position) {
   if (typeof document.offsetAt === 'function') {
-    return document.offsetAt(position);
+    const resolved =
+      position instanceof vscode.Position
+        ? position
+        : new vscode.Position(position.line, position.character);
+    return document.offsetAt(resolved);
   }
   return offsetAtPosition(document.getText(), position.line, position.character);
 }
@@ -295,9 +299,7 @@ class NirqobaCompletionProvider {
     const index = getDocumentAnalysis(document).index;
     const hasOffsetAt = typeof document.offsetAt === 'function';
     const text = hasOffsetAt ? '' : document.getText();
-    const offset = hasOffsetAt
-      ? document.offsetAt(position)
-      : offsetAtPosition(text, position.line, position.character);
+    const offset = positionOffset(document, position);
     const context = getCompletionContext(text, lineText, position.character, offset, index);
 
     return completionEntriesForContext(context, text, index, offset).map(toCompletionItem);
