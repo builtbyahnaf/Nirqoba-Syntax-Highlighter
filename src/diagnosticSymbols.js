@@ -11,6 +11,7 @@ const {
   related,
   isAngleCloseRun
 } = require('./diagnosticShared');
+const { diagnoseDeclarationRules } = require('./diagnosticDeclarations');
 
 function buildDuplicateGroups(index) {
   const groups = new Map();
@@ -35,7 +36,8 @@ function diagnoseDuplicates(index) {
   const diagnostics = [];
   const groups = index.duplicateGroups || buildDuplicateGroups(index);
 
-  for (const group of groups.values()) {
+  for (const rawGroup of groups.values()) {
+    const group = rawGroup.filter((record) => record.kind !== 'module');
     if (group.length < 2) {
       continue;
     }
@@ -266,6 +268,7 @@ function diagnoseSymbols(index) {
     ...diagnoseDuplicates(index),
     ...diagnoseImpls(index),
     ...diagnoseTypeAliases(index),
+    ...diagnoseDeclarationRules(index),
     ...diagnoseSelf(index)
   ];
 }
