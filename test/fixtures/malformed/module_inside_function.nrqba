@@ -1,0 +1,6 @@
+module malformed_nested_module;
+
+int function main() {
+    module inside;
+    return 0;
+}

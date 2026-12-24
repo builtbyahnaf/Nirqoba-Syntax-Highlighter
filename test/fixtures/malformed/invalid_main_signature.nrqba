@@ -1,0 +1,3 @@
+module malformed_main;
+
+string function main(int argc) { return ""; }

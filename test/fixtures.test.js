@@ -99,17 +99,24 @@ test('malformed fixtures surface the expected diagnostic codes', () => {
     'conflicting_visibility.nrqba': ['NRQ1008'],
     'duplicate_declarations.nrqba': ['NRQ2001'],
     'duplicate_generic_parameter.nrqba': ['NRQ1011'],
+    'duplicate_module.nrqba': ['NRQ2019'],
     'duplicate_parameter.nrqba': ['NRQ1013'],
     'duplicate_visibility.nrqba': ['NRQ1009'],
     'empty_parameter_segment.nrqba': ['NRQ1012'],
+    'import_inside_function.nrqba': ['NRQ2018'],
+    'interface_method_body.nrqba': ['NRQ2015'],
     'invalid_borrow_qualifier.nrqba': ['NRQ1016'],
+    'invalid_main_signature.nrqba': ['NRQ2021', 'NRQ2021'],
     'invalid_mut_placement.nrqba': ['NRQ1015'],
     'invalid_register_placement.nrqba': ['NRQ1014'],
+    'late_import.nrqba': ['NRQ2020'],
     'malformed_generic_parameters.nrqba': ['NRQ1010'],
     'malformed_impl.nrqba': ['NRQ2002'],
+    'method_missing_body.nrqba': ['NRQ2016'],
     'mismatched_closer.nrqba': ['NRQ1003'],
     'missing_declaration_name.nrqba': ['NRQ1005'],
     'missing_parameter_list.nrqba': ['NRQ1012'],
+    'module_inside_function.nrqba': ['NRQ2017'],
     'reserved_trait.nrqba': ['NRQ1007'],
     'self_outside_method.nrqba': ['NRQ3001'],
     'type_alias_missing_equals.nrqba': ['NRQ2003'],
@@ -117,9 +124,11 @@ test('malformed fixtures surface the expected diagnostic codes', () => {
     'unclosed_struct.nrqba': ['NRQ1001'],
     'unexpected_closer.nrqba': ['NRQ1002'],
     'unterminated_string.nrqba': ['NRQ1004'],
+    'visibility_misuse.nrqba': ['NRQ2014', 'NRQ2014', 'NRQ2014']
   };
   const nonErrorSeverity = {
     'duplicate_visibility.nrqba': 'information',
+    'late_import.nrqba': 'warning'
   };
 
   assert.deepEqual(malformedFixtures.map(({ name }) => name).sort(), Object.keys(expected).sort());

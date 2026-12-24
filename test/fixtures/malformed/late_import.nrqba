@@ -1,0 +1,4 @@
+module malformed_late_import;
+
+int function helper() { return 0; }
+import list;

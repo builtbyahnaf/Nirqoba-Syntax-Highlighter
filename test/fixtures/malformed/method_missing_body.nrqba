@@ -1,0 +1,5 @@
+module malformed_method_body;
+
+struct Box {
+    int function size();
+}

@@ -1,0 +1,6 @@
+module malformed_nested_import;
+
+int function main() {
+    import list;
+    return 0;
+}

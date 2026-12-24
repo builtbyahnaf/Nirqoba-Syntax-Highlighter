@@ -1,0 +1,13 @@
+module malformed_visibility_misuse;
+
+enum Shape {
+    public Circle(int)
+}
+
+interface Drawable {
+    public string function draw();
+}
+
+void function bind() {
+    public let int x = 0;
+}
