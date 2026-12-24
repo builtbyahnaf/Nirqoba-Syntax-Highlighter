@@ -452,6 +452,7 @@ function collectGenerics(index, byId) {
         kind: generic.kind,
         startOffset: generic.startOffset,
         endOffset: generic.endOffset,
+        range: generic.range,
         scope: record
       });
     }

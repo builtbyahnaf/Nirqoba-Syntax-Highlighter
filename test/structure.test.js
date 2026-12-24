@@ -141,6 +141,9 @@ test('generic name resolution follows enclosing declaration scopes', () => {
   assert.ok(generic);
   assert.equal(generic.name, 'T');
   assert.equal(generic.kind, 'type');
+  assert.ok(generic.range, 'generic declaration carries a source range');
+  assert.equal(generic.range.start.line, generic.range.end.line);
+  assert.equal(generic.range.end.character - generic.range.start.character, 1);
   assert.equal(resolveGenericName(index, 'T', sample.indexOf('int function main')), undefined);
 });
 
