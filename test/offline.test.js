@@ -20,7 +20,13 @@ const RUNTIME_FILES = [
   'src/diagnosticSymbols.js',
   'src/diagnosticDeclarations.js',
   'src/diagnostics.js',
-  'src/quickFixes.js'
+  'src/quickFixes.js',
+  'src/structure.js',
+  'src/semanticTokens.js',
+  'src/signatureHelp.js',
+  'src/formatter.js',
+  'src/foldingRanges.js',
+  'src/selectionRanges.js'
 ];
 
 function read(relativePath) {
@@ -87,7 +93,13 @@ test('all runtime resources exist and are not ignored', () => {
     'src/diagnosticSymbols.js',
     'src/diagnosticDeclarations.js',
     'src/diagnostics.js',
-    'src/quickFixes.js'
+    'src/quickFixes.js',
+    'src/structure.js',
+    'src/semanticTokens.js',
+    'src/signatureHelp.js',
+    'src/formatter.js',
+    'src/foldingRanges.js',
+    'src/selectionRanges.js'
   ];
 
   for (const file of required) {
