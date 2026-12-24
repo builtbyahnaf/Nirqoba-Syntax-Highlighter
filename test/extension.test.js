@@ -28,7 +28,41 @@ const registrations = [];
 const workspaceHandlers = {};
 const diagnosticCalls = [];
 const workspaceDocuments = [];
+const configurationValues = {
+  'diagnostics.enabled': true,
+  'diagnostics.structural': true,
+  'diagnostics.declaration': true,
+  'diagnostics.reference': true,
+  'diagnostics.showInformation': true
+};
 let diagnosticCollection;
+
+function fireConfigurationChange(changedKey) {
+  const handler = workspaceHandlers.configuration;
+  if (!handler) {
+    return;
+  }
+  handler({
+    affectsConfiguration(section) {
+      return (
+        changedKey === section ||
+        changedKey.startsWith(`${section}.`) ||
+        section.startsWith(`${changedKey}.`)
+      );
+    }
+  });
+}
+
+function setDiagnosticSetting(key, value) {
+  configurationValues[`diagnostics.${key}`] = value;
+  fireConfigurationChange(`nirqoba.diagnostics.${key}`);
+}
+
+function resetDiagnosticSettings() {
+  for (const key of ['enabled', 'structural', 'declaration', 'reference', 'showInformation']) {
+    configurationValues[`diagnostics.${key}`] = true;
+  }
+}
 
 class Range {
   constructor(startLine, startCharacter, endLine, endCharacter) {
@@ -200,6 +234,14 @@ const fakeVscode = {
   },
   workspace: {
     textDocuments: workspaceDocuments,
+    getConfiguration(section) {
+      assert.equal(section, 'nirqoba');
+      return {
+        get(key) {
+          return configurationValues[key];
+        }
+      };
+    },
     onDidOpenTextDocument(handler) {
       workspaceHandlers.open = handler;
       return { dispose() {} };
@@ -214,6 +256,10 @@ const fakeVscode = {
     },
     onDidCloseTextDocument(handler) {
       workspaceHandlers.close = handler;
+      return { dispose() {} };
+    },
+    onDidChangeConfiguration(handler) {
+      workspaceHandlers.configuration = handler;
       return { dispose() {} };
     }
   }
@@ -298,7 +344,7 @@ test('activation registers local providers without network or child processes', 
   extension.activate(context);
   workspaceDocuments.length = 0;
 
-  assert.equal(context.subscriptions.length, 11);
+  assert.equal(context.subscriptions.length, 12);
   assert.deepEqual(
     diagnosticCalls.filter((call) => call.type === 'set').map((call) => call.diagnostics.map((item) => item.code)),
     [['NRQ1001']]
@@ -306,7 +352,10 @@ test('activation registers local providers without network or child processes', 
   assert.ok(diagnosticCollection);
   assert.ok(context.subscriptions.includes(diagnosticCollection));
   assert.equal(diagnosticCollection.name, 'nirqoba');
-  assert.deepEqual(Object.keys(workspaceHandlers).sort(), ['change', 'close', 'open', 'save']);
+  assert.deepEqual(
+    Object.keys(workspaceHandlers).sort(),
+    ['change', 'close', 'configuration', 'open', 'save']
+  );
   assert.deepEqual(
     registrations.map((entry) => entry.type),
     ['symbols', 'completion', 'hover', 'definition', 'references', 'rename']
@@ -694,6 +743,170 @@ test('cached completion and outline reuse the current document analysis', () => 
   assert.ok(names.includes('Point'));
   assert.ok(names.includes('Counter'));
   assert.equal(getDocumentAnalysis(document), cached);
+});
+
+const MIXED_TEXT = [
+  'module settings;',
+  'public public int function value() { return 1; }',
+  'int function dup() { return 1; }',
+  'int function dup() { return 2; }',
+  'int function main(int argc) { return self.value; }',
+  'struct Broken {'
+].join('\n');
+const MIXED_CODES = ['NRQ1009', 'NRQ2001', 'NRQ2021', 'NRQ3001', 'NRQ1001'];
+
+function withWorkspaceDocuments(documents, body) {
+  workspaceDocuments.length = 0;
+  workspaceDocuments.push(...documents);
+  try {
+    return body();
+  } finally {
+    workspaceDocuments.length = 0;
+    resetDiagnosticSettings();
+  }
+}
+
+test('diagnostic settings filter categories when opening and refreshing documents', () => {
+  const openUri = { scheme: 'file', fsPath: 'file:///settings-open.nrqba' };
+  const openDocument = makeDocument(MIXED_TEXT, { uri: openUri });
+  const changeUri = { scheme: 'file', fsPath: 'file:///settings-change.nrqba' };
+  const changeDocument = makeVersionedDocument(MIXED_TEXT, { uri: changeUri });
+
+  withWorkspaceDocuments([], () => {
+    try {
+      configurationValues['diagnostics.structural'] = false;
+      workspaceHandlers.open(openDocument);
+      assert.deepEqual(
+        diagnosticCalls.at(-1).diagnostics.map((diagnostic) => diagnostic.code),
+        ['NRQ2001', 'NRQ2021', 'NRQ3001']
+      );
+
+      resetDiagnosticSettings();
+      configurationValues['diagnostics.showInformation'] = false;
+      workspaceHandlers.open(changeDocument);
+      assert.deepEqual(
+        diagnosticCalls.at(-1).diagnostics.map((diagnostic) => diagnostic.code),
+        MIXED_CODES.filter((code) => code !== 'NRQ1009')
+      );
+
+      resetDiagnosticSettings();
+      configurationValues['diagnostics.declaration'] = false;
+      configurationValues['diagnostics.reference'] = false;
+      workspaceHandlers.change({ document: changeDocument });
+      assert.deepEqual(
+        diagnosticCalls.at(-1).diagnostics.map((diagnostic) => diagnostic.code),
+        ['NRQ1009', 'NRQ1001']
+      );
+
+      configurationValues['diagnostics.structural'] = false;
+      workspaceHandlers.save(changeDocument);
+      assert.deepEqual(diagnosticCalls.at(-1).diagnostics, []);
+      assert.equal(diagnosticCalls.at(-1).type, 'set');
+    } finally {
+      workspaceHandlers.close(openDocument);
+      workspaceHandlers.close(changeDocument);
+    }
+  });
+});
+
+test('disabled diagnostics delete stale problems without parsing or caching', () => {
+  const uri = { scheme: 'file', fsPath: 'file:///settings-disabled.nrqba' };
+  const document = makeVersionedDocument(MIXED_TEXT, { uri });
+
+  withWorkspaceDocuments([document], () => {
+    try {
+      workspaceHandlers.open(document);
+      assert.ok(diagnosticCollection.states.has(uri));
+      assert.equal(hasCachedDocument(document), true);
+
+      configurationValues['diagnostics.enabled'] = false;
+      const before = diagnosticCalls.length;
+      fireConfigurationChange('nirqoba.diagnostics.enabled');
+      assert.equal(diagnosticCalls.length, before + 1);
+      assert.equal(diagnosticCalls.at(-1).type, 'delete');
+      assert.equal(diagnosticCalls.at(-1).uri, uri);
+      assert.ok(!diagnosticCollection.states.has(uri));
+
+      workspaceHandlers.close(document);
+      document.replaceText(MIXED_TEXT);
+      workspaceHandlers.open(document);
+      assert.equal(diagnosticCalls.at(-1).type, 'delete');
+      assert.equal(hasCachedDocument(document), false);
+      assert.equal(peekDocumentAnalysis(document), undefined);
+
+      configurationValues['diagnostics.enabled'] = true;
+      fireConfigurationChange('nirqoba.diagnostics.enabled');
+      assert.equal(diagnosticCalls.at(-1).type, 'set');
+      assert.deepEqual(
+        diagnosticCalls.at(-1).diagnostics.map((diagnostic) => diagnostic.code),
+        MIXED_CODES
+      );
+      assert.equal(hasCachedDocument(document), true);
+    } finally {
+      workspaceHandlers.close(document);
+    }
+  });
+});
+
+test('configuration changes refresh open documents, reuse indexes and stay isolated', () => {
+  const firstUri = { scheme: 'file', fsPath: 'file:///settings-first.nrqba' };
+  const secondUri = { scheme: 'file', fsPath: 'file:///settings-second.nrqba' };
+  const first = makeVersionedDocument(MIXED_TEXT, { uri: firstUri });
+  const second = makeVersionedDocument('module second;\nstruct Broken {', { uri: secondUri });
+
+  withWorkspaceDocuments([first, second], () => {
+    try {
+      workspaceHandlers.open(first);
+      workspaceHandlers.open(second);
+      const firstState = getDocumentAnalysis(first);
+      const secondState = getDocumentAnalysis(second);
+      assert.equal(diagnosticCollection.states.get(firstUri).length, 5);
+      assert.deepEqual(
+        diagnosticCollection.states.get(secondUri).map((diagnostic) => diagnostic.code),
+        ['NRQ1001']
+      );
+
+      const beforeUnrelated = diagnosticCalls.length;
+      fireConfigurationChange('editor.fontSize');
+      fireConfigurationChange('nirqoba.otherSetting');
+      assert.equal(diagnosticCalls.length, beforeUnrelated);
+      assert.equal(getDocumentAnalysis(first), firstState);
+
+      setDiagnosticSetting('structural', false);
+      assert.equal(getDocumentAnalysis(first), firstState);
+      assert.equal(getDocumentAnalysis(second), secondState);
+      assert.deepEqual(
+        diagnosticCollection.states.get(firstUri).map((diagnostic) => diagnostic.code),
+        ['NRQ2001', 'NRQ2021', 'NRQ3001']
+      );
+      assert.deepEqual(diagnosticCollection.states.get(secondUri), []);
+
+      setDiagnosticSetting('reference', false);
+      assert.equal(getDocumentAnalysis(first), firstState);
+      assert.deepEqual(
+        diagnosticCollection.states.get(firstUri).map((diagnostic) => diagnostic.code),
+        ['NRQ2001', 'NRQ2021']
+      );
+      assert.deepEqual(diagnosticCollection.states.get(secondUri), []);
+
+      workspaceHandlers.close(first);
+      assert.ok(!diagnosticCollection.states.has(firstUri));
+      assert.equal(hasCachedDocument(first), false);
+      assert.equal(hasCachedDocument(second), true);
+      assert.equal(getDocumentAnalysis(second), secondState);
+
+      setDiagnosticSetting('structural', true);
+      setDiagnosticSetting('reference', true);
+      assert.equal(getDocumentAnalysis(second), secondState);
+      assert.deepEqual(
+        diagnosticCollection.states.get(secondUri).map((diagnostic) => diagnostic.code),
+        ['NRQ1001']
+      );
+    } finally {
+      workspaceHandlers.close(first);
+      workspaceHandlers.close(second);
+    }
+  });
 });
 
 test('closed documents release their cache state and reopen fresh', () => {

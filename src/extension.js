@@ -28,6 +28,14 @@ const DIAGNOSTIC_SEVERITY = {
   information: vscode.DiagnosticSeverity.Information
 };
 
+const DIAGNOSTIC_SETTING_KEYS = [
+  'enabled',
+  'structural',
+  'declaration',
+  'reference',
+  'showInformation'
+];
+
 const SYMBOL_KINDS = {
   module: vscode.SymbolKind.Module,
   struct: vscode.SymbolKind.Struct,
@@ -76,12 +84,38 @@ function toDiagnostic(document, diagnostic) {
   return result;
 }
 
+function readDiagnosticOptions(document) {
+  const configuration = vscode.workspace.getConfiguration(
+    'nirqoba',
+    document ? document.uri : undefined
+  );
+  const options = {};
+  for (const key of DIAGNOSTIC_SETTING_KEYS) {
+    const value = configuration.get(`diagnostics.${key}`);
+    if (typeof value === 'boolean') {
+      options[key] = value;
+    }
+  }
+  return options;
+}
+
 function refreshDiagnostics(collection, document) {
   if (!isNirqobaDocument(document)) {
     return;
   }
-  const diagnostics = getDocumentDiagnostics(document);
+  const options = readDiagnosticOptions(document);
+  if (options.enabled === false) {
+    collection.delete(document.uri);
+    return;
+  }
+  const diagnostics = getDocumentDiagnostics(document, options);
   collection.set(document.uri, diagnostics.map((diagnostic) => toDiagnostic(document, diagnostic)));
+}
+
+function refreshAllDiagnostics(collection) {
+  for (const document of vscode.workspace.textDocuments || []) {
+    refreshDiagnostics(collection, document);
+  }
 }
 
 function clearDiagnostics(collection, document) {
@@ -288,6 +322,19 @@ function activate(context) {
     vscode.workspace.onDidCloseTextDocument((document) => {
       invalidateDocument(document);
       clearDiagnostics(collection, document);
+    }),
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (!event || typeof event.affectsConfiguration !== 'function') {
+        return;
+      }
+      const affectsDiagnostics =
+        event.affectsConfiguration('nirqoba.diagnostics') ||
+        DIAGNOSTIC_SETTING_KEYS.some((key) =>
+          event.affectsConfiguration(`nirqoba.diagnostics.${key}`)
+        );
+      if (affectsDiagnostics) {
+        refreshAllDiagnostics(collection);
+      }
     }),
 
     vscode.languages.registerDocumentSymbolProvider(
