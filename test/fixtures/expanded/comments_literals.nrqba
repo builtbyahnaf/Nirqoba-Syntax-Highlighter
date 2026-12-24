@@ -11,7 +11,7 @@ module comments_literals;
  */
 const string LITERAL_SAMPLES = "hello\nworld\e\x1b\t\"quoted\"";
 
-const string UNICODE_TEXT = "Nirqoba — λ-calculus — 日本語";
+const string UNICODE_TEXT = "Nirqoba - λ-calculus - 日本語";
 
 const char LETTER = 'A';
 const char ESCAPED_NEWLINE = '\n';

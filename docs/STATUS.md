@@ -1,4 +1,4 @@
-# Project Readiness Report – Nirqoba for VS Code
+# Project Readiness Report - Nirqoba for VS Code
 
 **Audit date:** 2026-12-24
 **Version audited:** `0.9.5` (Release Candidate, built on the `0.9.0` release baseline)
@@ -61,12 +61,12 @@ All existing benchmark scripts plus `scripts/stabilization-benchmark.js` (`npm r
 | 5,000 nested structs: parse / index / analyze | 155.41 ms / `RangeError` / `RangeError` | **8.99 / 24.89 / 22.53 ms** |
 | 12,000 nested structs: parse / index / analyze | `RangeError` for all three | **15.46 / 37.76 / 61.83 ms** |
 | 20,018-token mismatched delimiters: analyze | 10.09 ms | **7.51 ms** |
-| 30,003-token stray closers: analyze | 18.83 ms | 22.09 ms (repeat range 19.14–21.20 vs 22.24–22.88 ms; linear, noise-range) |
+| 30,003-token stray closers: analyze | 18.83 ms | 22.09 ms (repeat range 19.14-21.20 vs 22.24-22.88 ms; linear, noise-range) |
 | 1,801-line document: cold analysis+diagnostics | 12.53 ms | 9.02 ms |
 | 1,801-line document: per-edit refresh (30 versions) | 3.99 ms | 4.26 ms |
 | Cached definition lookup after refresh | 0.0011 ms | 0.0013 ms |
-| 400 open/close docs retained heap delta after forced GC | 2–228 KB | 21–51 KB |
-| 80 edits of one document retained heap delta after forced GC | +156–181 KB | −238 to +227 KB (GC noise) |
+| 400 open/close docs retained heap delta after forced GC | 2-228 KB | 21-51 KB |
+| 80 edits of one document retained heap delta after forced GC | +156-181 KB | −238 to +227 KB (GC noise) |
 | Cold extension activation, fresh Node process (median of 5) | 1.64 ms | 2.07 ms |
 
 A dedicated seven-sample probe of the 1,801-line cache workload measured full analysis at 2.58 ms (v0.9.0) versus 2.61 ms (v0.9.5), confirming medium-file parity despite noisy single cache-benchmark samples. Differences in large index/full/config timings are shared-machine variance; no repeatable regression justified a code change. The critical delta is elimination of stack overflows on deep declarations, with linear behavior preserved on long malformed input.
@@ -81,7 +81,7 @@ A dedicated seven-sample probe of the 1,801-line cache workload measured full an
 | Tokenizer, parser and symbol index | Complete, document-scoped; iterative on deep nesting | `src/parser.js`, `src/symbolIndex.js`, parser/index/differential tests |
 | Outline, definition, references, rename | Complete, conservative by design | providers in `src/extension.js`, Extension Host and symbol-index tests |
 | Completion and hover | Complete for bundled reference-verified data (151 entries, 27 modules, 126 member APIs) | `src/languageData.js`, service and Extension Host tests |
-| Diagnostics | Complete for the same **30 local codes** (`NRQ1001`–`NRQ1018`, `NRQ2001`–`NRQ2003`, `NRQ2014`–`NRQ2021`, `NRQ3001`) | diagnostic modules, 47 fixtures, exact snapshot tests |
+| Diagnostics | Complete for the same **30 local codes** (`NRQ1001`-`NRQ1018`, `NRQ2001`-`NRQ2003`, `NRQ2014`-`NRQ2021`, `NRQ3001`) | diagnostic modules, 47 fixtures, exact snapshot tests |
 | Quick fixes | Complete for the same seven provable relationships (`NRQ1007`, `NRQ1008`, `NRQ1009`, `NRQ1012`, `NRQ1014`, `NRQ1017`, `NRQ2014`) | `src/quickFixes.js`, exact edit tests, Extension Host code-action tests |
 | Settings | Same five resource-scoped booleans, default `true`, live refresh | `package.json`, settings tests, Extension Host live refresh/disabled tests |
 | Caches | Versioned per-document analysis, per-option diagnostics cache, per-index WeakMap derived data | `src/documentState.js`, `src/diagnosticShared.js`, cache lifecycle tests and benchmarks |
@@ -90,8 +90,8 @@ A dedicated seven-sample probe of the 1,801-line cache workload measured full an
 
 ### Diagnostics and quick fixes in 0.9.5
 
-- **Structural (`NRQ1001`–`NRQ1018`)**: delimiters, literals, declaration names, unclosed generics, reserved `trait`, conflicting/duplicate visibility, malformed generic parameter lists, duplicate generic parameters, malformed signatures, duplicate parameters, `register`/`mut`/`borrow` placement, conflicting ownership qualifiers and unterminated block comments.
-- **Declaration (`NRQ2001`–`NRQ2003`, `NRQ2014`–`NRQ2021`)**: same-scope duplicates, malformed `impl`, missing `=` on type aliases, visibility misuse, interface method bodies, missing method bodies, module/import placement, duplicate module declarations, late imports and invalid `main` signatures.
+- **Structural (`NRQ1001`-`NRQ1018`)**: delimiters, literals, declaration names, unclosed generics, reserved `trait`, conflicting/duplicate visibility, malformed generic parameter lists, duplicate generic parameters, malformed signatures, duplicate parameters, `register`/`mut`/`borrow` placement, conflicting ownership qualifiers and unterminated block comments.
+- **Declaration (`NRQ2001`-`NRQ2003`, `NRQ2014`-`NRQ2021`)**: same-scope duplicates, malformed `impl`, missing `=` on type aliases, visibility misuse, interface method bodies, missing method bodies, module/import placement, duplicate module declarations, late imports and invalid `main` signatures.
 - **Reference (`NRQ3001`)**: `self` outside a method.
 - **Quick fixes**: signature-only `trait` → `interface` (`NRQ1007`); remove conflicting/duplicate/misplaced visibility (`NRQ1008`, `NRQ1009`, `NRQ2014`); remove unexpected comma or insert `()` (`NRQ1012`); swap adjacent `let`/`var` and `register` (`NRQ1014`); remove later conflicting ownership qualifier (`NRQ1017`). Unsupported/ambiguous diagnostics yield no action; actions respect live settings and range and refresh immediately.
 

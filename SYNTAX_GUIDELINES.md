@@ -13,7 +13,7 @@
 
 - **New to Nirqoba or writing code right now?** Start with **[Part 0: Quick-Reference Syntax Cheat Sheet](#part-0)** and **[Part 25: AI Agent Verification Checklist](#part-25)**.
 - **Looking up a specific construct?** Use the **Master Table of Contents** below or search by anchor (`#part-0` through `#part-25`).
-- **Debugging a compiler error?** Jump directly to **[Part 21: Complete Diagnostic Code Catalog (`NRQ1005`–`NRQ5014`)](#part-21)**.
+- **Debugging a compiler error?** Jump directly to **[Part 21: Complete Diagnostic Code Catalog (`NRQ1005`-`NRQ5014`)](#part-21)**.
 - **Need a real, compiler-verified example?** Browse **[Part 22: Compiler-Verified Reference Corpus](#part-22)** or **[Part 19: Complete Standard Library Reference](#part-19)**.
 - **Migrating from Rust, C++, Python, TypeScript, or Go?** See **[Part 23: Cross-Language Migration & Anti-Patterns](#part-23)**.
 
@@ -132,7 +132,7 @@
   - [20.1 Subcommands & Common Workflows](#s20-1)
   - [20.2 `--debug` vs `--debug-enabled`](#s20-2)
   - [20.3 Optimization, IPO, PGO, Target & Inspection Flags](#s20-3)
-- **[Part 21: Complete Diagnostic Code Catalog (`NRQ1005`–`NRQ5014`)](#part-21)**
+- **[Part 21: Complete Diagnostic Code Catalog (`NRQ1005`-`NRQ5014`)](#part-21)**
   - [21.1 Master Diagnostic Table](#s21-1)
   - [21.2 Enabling Rust-Style Debug Diagnostics (`= help:`)](#s21-2)
   - [21.3 Compiler-Verified Anti-Pattern & Rejection Gallery](#s21-3)
@@ -2995,7 +2995,7 @@ For native Vulkan linking (`vulkan-1`), Nirqoba automatically appends `/LIBPATH:
 ---
 
 <a id="part-21"></a>
-## Part 21: Complete Diagnostic Code Catalog (`NRQ1005`–`NRQ5014`)
+## Part 21: Complete Diagnostic Code Catalog (`NRQ1005`-`NRQ5014`)
 
 > **Navigation:** [Top](#nirqoba-syntax-guidelines--complete-language-reference) | [Prev: Part 20](#part-20) | [Next: Part 22: Verified Reference Corpus](#part-22)
 
@@ -3052,8 +3052,8 @@ For native Vulkan linking (`vulkan-1`), Nirqoba automatically appends `/LIBPATH:
 | `NRQ3038` | Sema | Invalid `await` outside `async` context. | Mark the enclosing function `async` or run inside `task_scope`. |
 | `NRQ3039` | Sema | Unsupported `async` state-machine construct. | Keep non-copyable/unspilled borrows scoped away from `await`. |
 | `NRQ3040` | Sema | Unsupported closure lowering shape. | Check closure signature and capture rules. |
-| `NRQ4001–NRQ4008` | TIR / MLIR | Internal TIR/MLIR verification or ownership/borrow/drop contract failure. | Inspect with `--emit=tir --debug` and report if triggered by valid code. |
-| `NRQ5001–NRQ5014` | Driver / Linker | File I/O, CLI usage, toolchain, link, extension (`.nrqba`), PGO, manifest (`Nirqoba.toml`), or test failure. | Check CLI flags, `.nrqba` extension, `Nirqoba.toml`, and linker output. |
+| `NRQ4001-NRQ4008` | TIR / MLIR | Internal TIR/MLIR verification or ownership/borrow/drop contract failure. | Inspect with `--emit=tir --debug` and report if triggered by valid code. |
+| `NRQ5001-NRQ5014` | Driver / Linker | File I/O, CLI usage, toolchain, link, extension (`.nrqba`), PGO, manifest (`Nirqoba.toml`), or test failure. | Check CLI flags, `.nrqba` extension, `Nirqoba.toml`, and linker output. |
 
 <a id="s21-2"></a>
 ### 21.2 Enabling Rust-Style Debug Diagnostics (`= help:`)

@@ -149,8 +149,8 @@ Diagnostics can be configured in VS Code settings under **Nirqoba › Diagnostic
 | Setting | Default | Effect |
 | --- | --- | --- |
 | `nirqoba.diagnostics.enabled` | `true` | Master switch. When `false`, all diagnostics are cleared from the Problems panel for the document; the document is not parsed or re-indexed for diagnostics. |
-| `nirqoba.diagnostics.structural` | `true` | Enables the structural rules `NRQ1001`–`NRQ1018` (delimiters, literals, malformed declarations, visibility modifiers, generics, signatures, `register`, `mut`, `borrow`, ownership combinations and unterminated block comments). |
-| `nirqoba.diagnostics.declaration` | `true` | Enables the declaration rules `NRQ2001`–`NRQ2003` and `NRQ2014`–`NRQ2021` (duplicates, `impl` and type aliases, visibility misuse, method bodies, module/import placement and `main` signatures). |
+| `nirqoba.diagnostics.structural` | `true` | Enables the structural rules `NRQ1001`-`NRQ1018` (delimiters, literals, malformed declarations, visibility modifiers, generics, signatures, `register`, `mut`, `borrow`, ownership combinations and unterminated block comments). |
+| `nirqoba.diagnostics.declaration` | `true` | Enables the declaration rules `NRQ2001`-`NRQ2003` and `NRQ2014`-`NRQ2021` (duplicates, `impl` and type aliases, visibility misuse, method bodies, module/import placement and `main` signatures). |
 | `nirqoba.diagnostics.reference` | `true` | Enables the local reference rule `NRQ3001` (`self` outside a method). |
 | `nirqoba.diagnostics.showInformation` | `true` | Shows or hides informational diagnostics (`NRQ1009`, duplicate visibility modifiers). Warnings such as `NRQ2020` are not affected. |
 

@@ -1,4 +1,4 @@
-# Nirqoba Syntax Highlighter — Complete Implementation Roadmap
+# Nirqoba Syntax Highlighter - Complete Implementation Roadmap
 
 **VS Code Extension** | Language: JavaScript | Target: `.nrqba` files
 
@@ -37,7 +37,7 @@ The plan is structured into **18 phases**, grouped by concern: foundation, gramm
 
 ---
 
-## Phase 1 — Repository & Extension Scaffolding
+## Phase 1 - Repository & Extension Scaffolding
 
 **Goal:** Have a working VS Code extension skeleton that activates in JS.
 
@@ -70,14 +70,14 @@ nirqoba-syntax-highlighter/
 
 ---
 
-## Phase 2 — Language Survey & Token Inventory
+## Phase 2 - Language Survey & Token Inventory
 
 **Goal:** Extract every keyword, operator, literal form, and construct from the Nirqoba repo/docs so the grammar is grounded, not guessed.
 
 **Tasks**
-1. Read `docs/` — especially language spec and `Error_Handling_in_Nirqoba.md`.
+1. Read `docs/` - especially language spec and `Error_Handling_in_Nirqoba.md`.
 2. Scan `compiler/lib/Lexer/` (and any token files) for keyword enums/lists.
-3. Scan `tests/integration/positive/` for real code samples — these become test fixtures.
+3. Scan `tests/integration/positive/` for real code samples - these become test fixtures.
 4. Build a spreadsheet / markdown inventory (see example below).
 
 **Sample inventory rows**
@@ -96,7 +96,7 @@ nirqoba-syntax-highlighter/
 
 ---
 
-## Phase 3 — Package Manifest (`package.json`)
+## Phase 3 - Package Manifest (`package.json`)
 
 **Goal:** Register the language contribution correctly.
 
@@ -141,7 +141,7 @@ nirqoba-syntax-highlighter/
 
 ---
 
-## Phase 4 — Language Configuration
+## Phase 4 - Language Configuration
 
 **Goal:** Bracket matching, comment toggling, and auto-close behavior.
 
@@ -170,7 +170,7 @@ nirqoba-syntax-highlighter/
 
 ---
 
-## Phase 5 — Grammar v1: Keywords & Control Flow
+## Phase 5 - Grammar v1: Keywords & Control Flow
 
 **Goal:** First shipping `.tmLanguage.json` with the safest, highest-value scopes.
 
@@ -187,15 +187,15 @@ nirqoba-syntax-highlighter/
 
 ---
 
-## Phase 6 — Grammar v2: Types & Functions
+## Phase 6 - Grammar v2: Types & Functions
 
 **Goal:** Type annotations and function signatures stand out.
 
 **Scopes**
 - `storage.type.primitive.nirqoba` → `int`, `float`, `bool`, `char`, `string`, `void`, `byte`
 - `support.type.nirqoba` → `array_view`, `owned_array`, `Task`, `channel`, `stream`
-- `entity.name.function.nirqoba` — capture function name in `TYPE function NAME(` via captures
-- `entity.name.type.nirqoba` — names following `struct`/`record`/`Task<`
+- `entity.name.function.nirqoba` - capture function name in `TYPE function NAME(` via captures
+- `entity.name.type.nirqoba` - names following `struct`/`record`/`Task<`
 
 **Key regex technique**
 ```json
@@ -217,7 +217,7 @@ nirqoba-syntax-highlighter/
 
 ---
 
-## Phase 7 — Grammar v3: Literals
+## Phase 7 - Grammar v3: Literals
 
 **Goal:** Numbers, strings, chars, and boolean literals get their own scopes.
 
@@ -243,7 +243,7 @@ nirqoba-syntax-highlighter/
 
 ---
 
-## Phase 8 — Grammar v4: Operators & Punctuation
+## Phase 8 - Grammar v4: Operators & Punctuation
 
 **Goal:** All operators visible without hijacking identifiers.
 
@@ -263,9 +263,9 @@ nirqoba-syntax-highlighter/
 
 ---
 
-## Phase 9 — Grammar v5: Memory Model Keywords
+## Phase 9 - Grammar v5: Memory Model Keywords
 
-**Goal:** Highlight the language's signature feature set — ownership, borrowing, allocators, GC.
+**Goal:** Highlight the language's signature feature set - ownership, borrowing, allocators, GC.
 
 **Scopes**
 - `storage.modifier.ownership.nirqoba` → `owned`, `borrow`, `mut`, `shared`, `managed`, `manual`
@@ -279,7 +279,7 @@ nirqoba-syntax-highlighter/
 
 ---
 
-## Phase 10 — Grammar v6: Modules & Namespacing
+## Phase 10 - Grammar v6: Modules & Namespacing
 
 **Goal:** Import statements and module paths.
 
@@ -303,9 +303,9 @@ nirqoba-syntax-highlighter/
 
 ---
 
-## Phase 11 — Grammar v7: Concurrency & Async
+## Phase 11 - Grammar v7: Concurrency & Async
 
-**Goal:** Highlight the async/await/Task/stream surface from Phases 10–13 of the language.
+**Goal:** Highlight the async/await/Task/stream surface from Phases 10-13 of the language.
 
 **Scopes**
 - `keyword.control.async.nirqoba` → `async`, `await`, `launch`
@@ -316,7 +316,7 @@ nirqoba-syntax-highlighter/
 
 ---
 
-## Phase 12 — Grammar v8: Comments & Annotations
+## Phase 12 - Grammar v8: Comments & Annotations
 
 **Goal:** Doc comments and attributes.
 
@@ -325,17 +325,17 @@ nirqoba-syntax-highlighter/
 - `comment.block.documentation.nirqoba` → `/** ... */`
 - `storage.type.annotation.nirqoba` → `@...` if used
 
-Also confirm block comments nest or not per lexer — nesting requires `"begin/end"` with a `while`-stack pattern (TextMate has no true nesting; simulate with begin/end/patterns).
+Also confirm block comments nest or not per lexer - nesting requires `"begin/end"` with a `while`-stack pattern (TextMate has no true nesting; simulate with begin/end/patterns).
 
 **Exit criteria:** `/** @param x ... */` colors distinctly from regular block comments.
 
 ---
 
-## Phase 13 — Grammar Testing Suite
+## Phase 13 - Grammar Testing Suite
 
 **Goal:** Automated regression tests so grammar changes don't break scopes.
 
-**Approach — `vscode-tmgrammar-test`**
+**Approach - `vscode-tmgrammar-test`**
 ```
 test/
 ├── grammar.test.js
@@ -368,7 +368,7 @@ let x = 42;   // ^^^ storage.type.nirqoba
 
 ---
 
-## Phase 14 — Snippets
+## Phase 14 - Snippets
 
 **Goal:** Productivity boost for common Nirqoba idioms.
 
@@ -398,7 +398,7 @@ let x = 42;   // ^^^ storage.type.nirqoba
 
 ---
 
-## Phase 15 — Optional Lint / Diagnostics Hook
+## Phase 15 - Optional Lint / Diagnostics Hook
 
 **Goal:** Lightweight JS-based lint (not a full language server) for common mistakes the grammar can't catch.
 
@@ -407,21 +407,21 @@ let x = 42;   // ^^^ storage.type.nirqoba
 - Warns on mixed ownership modifiers in one declaration.
 - Warns when `.nrqba` file imports a missing local path.
 
-**Implementation:** `extension.js` with `vscode.workspace.onDidSaveTextDocument`, using regex heuristics — no parser required for v0.1.
+**Implementation:** `extension.js` with `vscode.workspace.onDidSaveTextDocument`, using regex heuristics - no parser required for v0.1.
 
 **Exit criteria:** A sample file with a deliberate error shows a `Diagnostic` in the Problems panel. This phase is **optional for v0.1**; ship without it and add in v0.2.
 
 ---
 
-## Phase 16 — Marketplace Assets
+## Phase 16 - Marketplace Assets
 
 **Goal:** Docs and branding for first release.
 
 **Tasks**
-1. `README.md` — install, screenshots, supported features, roadmap link.
-2. `CHANGELOG.md` — v0.1.0 entry describing scope set.
+1. `README.md` - install, screenshots, supported features, roadmap link.
+2. `CHANGELOG.md` - v0.1.0 entry describing scope set.
 3. `icon.png` (128×128).
-4. `.vscodeignore` — exclude `test/`, `docs/`, `.github/`, sourcemaps.
+4. `.vscodeignore` - exclude `test/`, `docs/`, `.github/`, sourcemaps.
 5. LICENSE (align with Project-Nirqoba's LICENSE.md).
 
 **`.vscodeignore` example**
@@ -438,7 +438,7 @@ docs/**
 
 ---
 
-## Phase 17 — Packaging & Local Validation
+## Phase 17 - Packaging & Local Validation
 
 **Goal:** Produce a `.vsix` you can install anywhere.
 
@@ -455,7 +455,7 @@ docs/**
 
 ---
 
-## Phase 18 — Publish & Maintain
+## Phase 18 - Publish & Maintain
 
 **Goal:** Ship publicly and set up ongoing health.
 
@@ -466,7 +466,7 @@ docs/**
    - `npm ci && npm test` on PR.
    - `vsce package` artifact on release tags.
 4. Add issue template: "Wrong scope for X" with a code snippet and expected scope.
-5. Track Nirqoba upstream changes — new keywords from each new language phase require a grammar patch release.
+5. Track Nirqoba upstream changes - new keywords from each new language phase require a grammar patch release.
 
 **Exit criteria:** Extension live; CI passes on `main`; versioning scheme documented (`0.1.x` = grammar fixes, `0.x.0` = new construct coverage).
 
@@ -487,7 +487,7 @@ docs/**
 
 **Performance guard:** TextMate grammars run per-line at edit time. Avoid nested `begin/end` more than one level deep. Block comments and strings are the only justified two-level constructs.
 
-**Testing philosophy:** Don't test scope *colors* — test scope *names*. Themes own colors; you own names.
+**Testing philosophy:** Don't test scope *colors* - test scope *names*. Themes own colors; you own names.
 
 **Versioning:** Keep the extension version decoupled from Nirqoba language version, but pin a "targeted language release" in `README.md` (e.g., "Targets Nirqoba 0.939-beta+"). When upstream adds a phase (per its own 25-phase roadmap), file a tracking issue here.
 

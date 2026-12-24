@@ -445,7 +445,7 @@ class NirqobaCodeActionProvider {
 
 function renderDocumentation(doc) {
   const markdown = new vscode.MarkdownString();
-  markdown.appendMarkdown(`**${doc.label}** — ${doc.detail}\n\n${doc.summary}`);
+  markdown.appendMarkdown(`**${doc.label}** - ${doc.detail}\n\n${doc.summary}`);
 
   if (doc.signature) {
     markdown.appendMarkdown('\n\n');
@@ -466,7 +466,7 @@ function renderDocumentation(doc) {
 
 function renderLocalHover(name, detail, summary, signature) {
   const markdown = new vscode.MarkdownString();
-  markdown.appendMarkdown(`**${name}** — ${detail}`);
+  markdown.appendMarkdown(`**${name}** - ${detail}`);
   if (summary) {
     markdown.appendMarkdown(`\n\n${summary}`);
   }

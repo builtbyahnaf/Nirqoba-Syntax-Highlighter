@@ -41,9 +41,9 @@ Diagnostic modules:
 | --- | --- |
 | `src/diagnosticCatalog.js` | Stable code, severity, category, title and description catalog for all 30 codes. |
 | `src/diagnosticShared.js` | Shared sets, delimiter maps, token-range conversion, diagnostic construction, cached per-index token facts and cached visibility-context collection. |
-| `src/diagnosticStructural.js` | Unterminated-block-comment, delimiter, literal, declaration-name, generic, reserved `trait`, visibility-modifier, generic-parameter, signature, `register`, `mut`, `borrow` and ownership-combination passes (`NRQ1001`–`NRQ1018`). |
+| `src/diagnosticStructural.js` | Unterminated-block-comment, delimiter, literal, declaration-name, generic, reserved `trait`, visibility-modifier, generic-parameter, signature, `register`, `mut`, `borrow` and ownership-combination passes (`NRQ1001`-`NRQ1018`). |
 | `src/diagnosticSymbols.js` | Duplicate (`NRQ2001`), impl (`NRQ2002`), type-alias (`NRQ2003`) and self (`NRQ3001`) passes. |
-| `src/diagnosticDeclarations.js` | Visibility misuse (`NRQ2014`), interface method bodies (`NRQ2015`), required method bodies (`NRQ2016`), module/import placement (`NRQ2017`–`NRQ2020`) and `main` signatures (`NRQ2021`). |
+| `src/diagnosticDeclarations.js` | Visibility misuse (`NRQ2014`), interface method bodies (`NRQ2015`), required method bodies (`NRQ2016`), module/import placement (`NRQ2017`-`NRQ2020`) and `main` signatures (`NRQ2021`). |
 | `src/diagnostics.js` | Public `analyze`, `diagnoseIndex` over an existing index, option normalization/filtering, deduplication, sorting and re-exports. |
 | `src/quickFixes.js` | Deterministic quick-fix construction from indexed diagnostics, exact line-start offset mapping and minimal edits. |
 
@@ -182,7 +182,7 @@ Declaration passes run next (when `declaration` is enabled):
 16. **Visibility misuse (`NRQ2014`).** Visibility tokens outside allowed declaration/field prefixes are reported once per statement segment. Messages distinguish `let`/`var`/`const` bindings, enum variants, interface methods and `impl` declarations from other positions. Tokens inside malformed regions are skipped.
 17. **Interface method bodies (`NRQ2015`).** A method whose parent is an `interface` is checked from the close of its parameter list to the first `{`, stopping at `;`, `}` or a new declaration keyword. A `{` body is reported on the brace.
 18. **Required method bodies (`NRQ2016`).** A method in a `struct`, `class` or `impl` block whose header contains no `extern` token before the parameter list is checked for `;` before `{`. A semicolon is reported on the semicolon; `extern` methods and headerless/incomplete methods are skipped.
-19. **Module and import placement (`NRQ2017`–`NRQ2020`).** One linear scan tracks brace depth and top-level declaration keywords. `module` inside braces reports `NRQ2017`; top-level `module` after the first reports `NRQ2019` on the keyword with the first module related; `import` inside braces reports `NRQ2018`; a top-level `import` after the first top-level declaration keyword reports `NRQ2020` (warning) on the `import` keyword with the first declaration related. Tokens preceded by `.` or `::` are ignored.
+19. **Module and import placement (`NRQ2017`-`NRQ2020`).** One linear scan tracks brace depth and top-level declaration keywords. `module` inside braces reports `NRQ2017`; top-level `module` after the first reports `NRQ2019` on the keyword with the first module related; `import` inside braces reports `NRQ2018`; a top-level `import` after the first top-level declaration keyword reports `NRQ2020` (warning) on the `import` keyword with the first declaration related. Tokens preceded by `.` or `::` are ignored.
 20. **`main` signature (`NRQ2021`).** A top-level function named `main` is checked when its header has no `extern`, `@`, string token or calling convention before the name and has a closed parameter list. Any non-comma token between the parentheses reports `NRQ2021` on the name range. Return-type tokens before `function` (after skipping visibility, `static`, `comptime`, `async` and annotations) must be a single `int` or `void`; anything else reports `NRQ2021` over the return-type token range. Annotations with malformed structure or body-less headers are skipped.
 
 Reference pass runs last (when `reference` is enabled):
@@ -330,11 +330,11 @@ For the 0.9.5 comparison, `scripts/performance-benchmark.js`, `scripts/diagnosti
 | Deep 5,000 nested structs: parse / index / analyze | 155.41 ms / `RangeError` / `RangeError` | 8.99 ms / 24.89 ms / 22.53 ms | v0.9.0 index and analyze overflow the stack |
 | Deep 12,000 nested structs: parse / index / analyze | `RangeError` / `RangeError` / `RangeError` | 15.46 ms / 37.76 ms / 61.83 ms | First-run stabilization values |
 | 20,018-token mismatched delimiters: analyze | 10.09 ms | 7.51 ms | Linear recovery, no cross-type pairing |
-| 10,000 stray closers (30,003 tokens): analyze | 18.83 ms | 22.09 ms | Repeated runs 22.24–22.88 vs 19.14–21.20 ms; linear scan, noise-range difference |
+| 10,000 stray closers (30,003 tokens): analyze | 18.83 ms | 22.09 ms | Repeated runs 22.24-22.88 vs 19.14-21.20 ms; linear scan, noise-range difference |
 | 1,801-line document: cold analysis+diagnostics | 12.53 ms | 9.02 ms | First-use analysis |
 | 1,801-line document: per-edit refresh (30 versions) | 3.99 ms | 4.26 ms | Full rebuild per edit; cached lookup 0.0013 ms |
-| 400 open/close documents: retained heap delta | 2 KB–228 KB | 21 KB–51 KB | GC noise, no document cache retention across runs |
-| 80 edits of one document: retained heap delta | +156–181 KB | -238 KB to +227 KB | GC noise, bounded single-state cache |
+| 400 open/close documents: retained heap delta | 2 KB-228 KB | 21 KB-51 KB | GC noise, no document cache retention across runs |
+| 80 edits of one document: retained heap delta | +156-181 KB | -238 KB to +227 KB | GC noise, bounded single-state cache |
 | Cold activation, fresh Node process (median of 5) | 1.64 ms | 2.07 ms | Minimal VS Code API double; within small absolute range |
 
 The stabilization benchmark preserves the failing baseline behavior explicitly: v0.9.0's `parseDocument` recursed through symbol sorting for 12,000 nested declarations and its index record/taint walks overflowed at 5,000, whereas v0.9.5 uses iterative walks, matched-brace member skipping and a lazy heap for scope segments. The four long-malformed cases remain linear in token count. Repeated open/close and edit batches show no unbounded cache retention after GC; heap deltas are dominated by GC/JIT noise at this scale. No regression was judged actionable after repeat runs; the only repeatable improvement is binary-search declaration-end lookup in symbol/visibility diagnostics, and the only correctness-critical change is elimination of stack overflows and cross-type bracket pairing.
