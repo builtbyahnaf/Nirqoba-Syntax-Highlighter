@@ -1,0 +1,1626 @@
+module large_generated;
+
+// Section 0: structs, enums, interfaces, closures, match/switch and async.
+struct Rec0 {
+    public int value;
+    public managed<Rec0> next;
+}
+
+enum Kind0 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer0 {
+    int function size_0();
+}
+
+impl Sizer0 for Rec0 {
+    int function size_0() {
+        return self.value;
+    }
+}
+
+int function process_0(Rec0 rec, int seed) {
+    register let int base = seed + 0;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_0(Kind0 kind) {
+    return match kind {
+        Kind0.Empty => 0,
+        Kind0.Small(int n) => n,
+        Kind0.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_0(Kind0 kind) {
+    switch (kind) {
+        case Kind0.Empty: {
+            return 0;
+        }
+        case Kind0.Small(int n): {
+            return n;
+        }
+        case Kind0.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_0(Channel<int> ch) {
+    bool ok = await channel.send(ch, 0);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 1: structs, enums, interfaces, closures, match/switch and async.
+struct Rec1 {
+    public int value;
+    public managed<Rec1> next;
+}
+
+enum Kind1 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer1 {
+    int function size_1();
+}
+
+impl Sizer1 for Rec1 {
+    int function size_1() {
+        return self.value;
+    }
+}
+
+int function process_1(Rec1 rec, int seed) {
+    register let int base = seed + 1;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_1(Kind1 kind) {
+    return match kind {
+        Kind1.Empty => 0,
+        Kind1.Small(int n) => n,
+        Kind1.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_1(Kind1 kind) {
+    switch (kind) {
+        case Kind1.Empty: {
+            return 0;
+        }
+        case Kind1.Small(int n): {
+            return n;
+        }
+        case Kind1.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_1(Channel<int> ch) {
+    bool ok = await channel.send(ch, 1);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 2: structs, enums, interfaces, closures, match/switch and async.
+struct Rec2 {
+    public int value;
+    public managed<Rec2> next;
+}
+
+enum Kind2 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer2 {
+    int function size_2();
+}
+
+impl Sizer2 for Rec2 {
+    int function size_2() {
+        return self.value;
+    }
+}
+
+int function process_2(Rec2 rec, int seed) {
+    register let int base = seed + 2;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_2(Kind2 kind) {
+    return match kind {
+        Kind2.Empty => 0,
+        Kind2.Small(int n) => n,
+        Kind2.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_2(Kind2 kind) {
+    switch (kind) {
+        case Kind2.Empty: {
+            return 0;
+        }
+        case Kind2.Small(int n): {
+            return n;
+        }
+        case Kind2.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_2(Channel<int> ch) {
+    bool ok = await channel.send(ch, 2);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 3: structs, enums, interfaces, closures, match/switch and async.
+struct Rec3 {
+    public int value;
+    public managed<Rec3> next;
+}
+
+enum Kind3 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer3 {
+    int function size_3();
+}
+
+impl Sizer3 for Rec3 {
+    int function size_3() {
+        return self.value;
+    }
+}
+
+int function process_3(Rec3 rec, int seed) {
+    register let int base = seed + 3;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_3(Kind3 kind) {
+    return match kind {
+        Kind3.Empty => 0,
+        Kind3.Small(int n) => n,
+        Kind3.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_3(Kind3 kind) {
+    switch (kind) {
+        case Kind3.Empty: {
+            return 0;
+        }
+        case Kind3.Small(int n): {
+            return n;
+        }
+        case Kind3.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_3(Channel<int> ch) {
+    bool ok = await channel.send(ch, 3);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 4: structs, enums, interfaces, closures, match/switch and async.
+struct Rec4 {
+    public int value;
+    public managed<Rec4> next;
+}
+
+enum Kind4 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer4 {
+    int function size_4();
+}
+
+impl Sizer4 for Rec4 {
+    int function size_4() {
+        return self.value;
+    }
+}
+
+int function process_4(Rec4 rec, int seed) {
+    register let int base = seed + 4;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_4(Kind4 kind) {
+    return match kind {
+        Kind4.Empty => 0,
+        Kind4.Small(int n) => n,
+        Kind4.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_4(Kind4 kind) {
+    switch (kind) {
+        case Kind4.Empty: {
+            return 0;
+        }
+        case Kind4.Small(int n): {
+            return n;
+        }
+        case Kind4.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_4(Channel<int> ch) {
+    bool ok = await channel.send(ch, 4);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 5: structs, enums, interfaces, closures, match/switch and async.
+struct Rec5 {
+    public int value;
+    public managed<Rec5> next;
+}
+
+enum Kind5 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer5 {
+    int function size_5();
+}
+
+impl Sizer5 for Rec5 {
+    int function size_5() {
+        return self.value;
+    }
+}
+
+int function process_5(Rec5 rec, int seed) {
+    register let int base = seed + 5;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_5(Kind5 kind) {
+    return match kind {
+        Kind5.Empty => 0,
+        Kind5.Small(int n) => n,
+        Kind5.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_5(Kind5 kind) {
+    switch (kind) {
+        case Kind5.Empty: {
+            return 0;
+        }
+        case Kind5.Small(int n): {
+            return n;
+        }
+        case Kind5.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_5(Channel<int> ch) {
+    bool ok = await channel.send(ch, 5);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 6: structs, enums, interfaces, closures, match/switch and async.
+struct Rec6 {
+    public int value;
+    public managed<Rec6> next;
+}
+
+enum Kind6 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer6 {
+    int function size_6();
+}
+
+impl Sizer6 for Rec6 {
+    int function size_6() {
+        return self.value;
+    }
+}
+
+int function process_6(Rec6 rec, int seed) {
+    register let int base = seed + 6;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_6(Kind6 kind) {
+    return match kind {
+        Kind6.Empty => 0,
+        Kind6.Small(int n) => n,
+        Kind6.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_6(Kind6 kind) {
+    switch (kind) {
+        case Kind6.Empty: {
+            return 0;
+        }
+        case Kind6.Small(int n): {
+            return n;
+        }
+        case Kind6.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_6(Channel<int> ch) {
+    bool ok = await channel.send(ch, 6);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 7: structs, enums, interfaces, closures, match/switch and async.
+struct Rec7 {
+    public int value;
+    public managed<Rec7> next;
+}
+
+enum Kind7 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer7 {
+    int function size_7();
+}
+
+impl Sizer7 for Rec7 {
+    int function size_7() {
+        return self.value;
+    }
+}
+
+int function process_7(Rec7 rec, int seed) {
+    register let int base = seed + 7;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_7(Kind7 kind) {
+    return match kind {
+        Kind7.Empty => 0,
+        Kind7.Small(int n) => n,
+        Kind7.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_7(Kind7 kind) {
+    switch (kind) {
+        case Kind7.Empty: {
+            return 0;
+        }
+        case Kind7.Small(int n): {
+            return n;
+        }
+        case Kind7.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_7(Channel<int> ch) {
+    bool ok = await channel.send(ch, 7);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 8: structs, enums, interfaces, closures, match/switch and async.
+struct Rec8 {
+    public int value;
+    public managed<Rec8> next;
+}
+
+enum Kind8 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer8 {
+    int function size_8();
+}
+
+impl Sizer8 for Rec8 {
+    int function size_8() {
+        return self.value;
+    }
+}
+
+int function process_8(Rec8 rec, int seed) {
+    register let int base = seed + 8;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_8(Kind8 kind) {
+    return match kind {
+        Kind8.Empty => 0,
+        Kind8.Small(int n) => n,
+        Kind8.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_8(Kind8 kind) {
+    switch (kind) {
+        case Kind8.Empty: {
+            return 0;
+        }
+        case Kind8.Small(int n): {
+            return n;
+        }
+        case Kind8.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_8(Channel<int> ch) {
+    bool ok = await channel.send(ch, 8);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 9: structs, enums, interfaces, closures, match/switch and async.
+struct Rec9 {
+    public int value;
+    public managed<Rec9> next;
+}
+
+enum Kind9 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer9 {
+    int function size_9();
+}
+
+impl Sizer9 for Rec9 {
+    int function size_9() {
+        return self.value;
+    }
+}
+
+int function process_9(Rec9 rec, int seed) {
+    register let int base = seed + 9;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_9(Kind9 kind) {
+    return match kind {
+        Kind9.Empty => 0,
+        Kind9.Small(int n) => n,
+        Kind9.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_9(Kind9 kind) {
+    switch (kind) {
+        case Kind9.Empty: {
+            return 0;
+        }
+        case Kind9.Small(int n): {
+            return n;
+        }
+        case Kind9.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_9(Channel<int> ch) {
+    bool ok = await channel.send(ch, 9);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 10: structs, enums, interfaces, closures, match/switch and async.
+struct Rec10 {
+    public int value;
+    public managed<Rec10> next;
+}
+
+enum Kind10 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer10 {
+    int function size_10();
+}
+
+impl Sizer10 for Rec10 {
+    int function size_10() {
+        return self.value;
+    }
+}
+
+int function process_10(Rec10 rec, int seed) {
+    register let int base = seed + 10;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_10(Kind10 kind) {
+    return match kind {
+        Kind10.Empty => 0,
+        Kind10.Small(int n) => n,
+        Kind10.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_10(Kind10 kind) {
+    switch (kind) {
+        case Kind10.Empty: {
+            return 0;
+        }
+        case Kind10.Small(int n): {
+            return n;
+        }
+        case Kind10.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_10(Channel<int> ch) {
+    bool ok = await channel.send(ch, 10);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 11: structs, enums, interfaces, closures, match/switch and async.
+struct Rec11 {
+    public int value;
+    public managed<Rec11> next;
+}
+
+enum Kind11 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer11 {
+    int function size_11();
+}
+
+impl Sizer11 for Rec11 {
+    int function size_11() {
+        return self.value;
+    }
+}
+
+int function process_11(Rec11 rec, int seed) {
+    register let int base = seed + 11;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_11(Kind11 kind) {
+    return match kind {
+        Kind11.Empty => 0,
+        Kind11.Small(int n) => n,
+        Kind11.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_11(Kind11 kind) {
+    switch (kind) {
+        case Kind11.Empty: {
+            return 0;
+        }
+        case Kind11.Small(int n): {
+            return n;
+        }
+        case Kind11.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_11(Channel<int> ch) {
+    bool ok = await channel.send(ch, 11);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 12: structs, enums, interfaces, closures, match/switch and async.
+struct Rec12 {
+    public int value;
+    public managed<Rec12> next;
+}
+
+enum Kind12 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer12 {
+    int function size_12();
+}
+
+impl Sizer12 for Rec12 {
+    int function size_12() {
+        return self.value;
+    }
+}
+
+int function process_12(Rec12 rec, int seed) {
+    register let int base = seed + 12;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_12(Kind12 kind) {
+    return match kind {
+        Kind12.Empty => 0,
+        Kind12.Small(int n) => n,
+        Kind12.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_12(Kind12 kind) {
+    switch (kind) {
+        case Kind12.Empty: {
+            return 0;
+        }
+        case Kind12.Small(int n): {
+            return n;
+        }
+        case Kind12.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_12(Channel<int> ch) {
+    bool ok = await channel.send(ch, 12);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 13: structs, enums, interfaces, closures, match/switch and async.
+struct Rec13 {
+    public int value;
+    public managed<Rec13> next;
+}
+
+enum Kind13 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer13 {
+    int function size_13();
+}
+
+impl Sizer13 for Rec13 {
+    int function size_13() {
+        return self.value;
+    }
+}
+
+int function process_13(Rec13 rec, int seed) {
+    register let int base = seed + 13;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_13(Kind13 kind) {
+    return match kind {
+        Kind13.Empty => 0,
+        Kind13.Small(int n) => n,
+        Kind13.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_13(Kind13 kind) {
+    switch (kind) {
+        case Kind13.Empty: {
+            return 0;
+        }
+        case Kind13.Small(int n): {
+            return n;
+        }
+        case Kind13.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_13(Channel<int> ch) {
+    bool ok = await channel.send(ch, 13);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 14: structs, enums, interfaces, closures, match/switch and async.
+struct Rec14 {
+    public int value;
+    public managed<Rec14> next;
+}
+
+enum Kind14 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer14 {
+    int function size_14();
+}
+
+impl Sizer14 for Rec14 {
+    int function size_14() {
+        return self.value;
+    }
+}
+
+int function process_14(Rec14 rec, int seed) {
+    register let int base = seed + 14;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_14(Kind14 kind) {
+    return match kind {
+        Kind14.Empty => 0,
+        Kind14.Small(int n) => n,
+        Kind14.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_14(Kind14 kind) {
+    switch (kind) {
+        case Kind14.Empty: {
+            return 0;
+        }
+        case Kind14.Small(int n): {
+            return n;
+        }
+        case Kind14.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_14(Channel<int> ch) {
+    bool ok = await channel.send(ch, 14);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 15: structs, enums, interfaces, closures, match/switch and async.
+struct Rec15 {
+    public int value;
+    public managed<Rec15> next;
+}
+
+enum Kind15 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer15 {
+    int function size_15();
+}
+
+impl Sizer15 for Rec15 {
+    int function size_15() {
+        return self.value;
+    }
+}
+
+int function process_15(Rec15 rec, int seed) {
+    register let int base = seed + 15;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_15(Kind15 kind) {
+    return match kind {
+        Kind15.Empty => 0,
+        Kind15.Small(int n) => n,
+        Kind15.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_15(Kind15 kind) {
+    switch (kind) {
+        case Kind15.Empty: {
+            return 0;
+        }
+        case Kind15.Small(int n): {
+            return n;
+        }
+        case Kind15.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_15(Channel<int> ch) {
+    bool ok = await channel.send(ch, 15);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 16: structs, enums, interfaces, closures, match/switch and async.
+struct Rec16 {
+    public int value;
+    public managed<Rec16> next;
+}
+
+enum Kind16 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer16 {
+    int function size_16();
+}
+
+impl Sizer16 for Rec16 {
+    int function size_16() {
+        return self.value;
+    }
+}
+
+int function process_16(Rec16 rec, int seed) {
+    register let int base = seed + 16;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_16(Kind16 kind) {
+    return match kind {
+        Kind16.Empty => 0,
+        Kind16.Small(int n) => n,
+        Kind16.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_16(Kind16 kind) {
+    switch (kind) {
+        case Kind16.Empty: {
+            return 0;
+        }
+        case Kind16.Small(int n): {
+            return n;
+        }
+        case Kind16.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_16(Channel<int> ch) {
+    bool ok = await channel.send(ch, 16);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 17: structs, enums, interfaces, closures, match/switch and async.
+struct Rec17 {
+    public int value;
+    public managed<Rec17> next;
+}
+
+enum Kind17 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer17 {
+    int function size_17();
+}
+
+impl Sizer17 for Rec17 {
+    int function size_17() {
+        return self.value;
+    }
+}
+
+int function process_17(Rec17 rec, int seed) {
+    register let int base = seed + 17;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_17(Kind17 kind) {
+    return match kind {
+        Kind17.Empty => 0,
+        Kind17.Small(int n) => n,
+        Kind17.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_17(Kind17 kind) {
+    switch (kind) {
+        case Kind17.Empty: {
+            return 0;
+        }
+        case Kind17.Small(int n): {
+            return n;
+        }
+        case Kind17.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_17(Channel<int> ch) {
+    bool ok = await channel.send(ch, 17);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 18: structs, enums, interfaces, closures, match/switch and async.
+struct Rec18 {
+    public int value;
+    public managed<Rec18> next;
+}
+
+enum Kind18 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer18 {
+    int function size_18();
+}
+
+impl Sizer18 for Rec18 {
+    int function size_18() {
+        return self.value;
+    }
+}
+
+int function process_18(Rec18 rec, int seed) {
+    register let int base = seed + 18;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_18(Kind18 kind) {
+    return match kind {
+        Kind18.Empty => 0,
+        Kind18.Small(int n) => n,
+        Kind18.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_18(Kind18 kind) {
+    switch (kind) {
+        case Kind18.Empty: {
+            return 0;
+        }
+        case Kind18.Small(int n): {
+            return n;
+        }
+        case Kind18.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_18(Channel<int> ch) {
+    bool ok = await channel.send(ch, 18);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 19: structs, enums, interfaces, closures, match/switch and async.
+struct Rec19 {
+    public int value;
+    public managed<Rec19> next;
+}
+
+enum Kind19 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer19 {
+    int function size_19();
+}
+
+impl Sizer19 for Rec19 {
+    int function size_19() {
+        return self.value;
+    }
+}
+
+int function process_19(Rec19 rec, int seed) {
+    register let int base = seed + 19;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_19(Kind19 kind) {
+    return match kind {
+        Kind19.Empty => 0,
+        Kind19.Small(int n) => n,
+        Kind19.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_19(Kind19 kind) {
+    switch (kind) {
+        case Kind19.Empty: {
+            return 0;
+        }
+        case Kind19.Small(int n): {
+            return n;
+        }
+        case Kind19.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_19(Channel<int> ch) {
+    bool ok = await channel.send(ch, 19);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 20: structs, enums, interfaces, closures, match/switch and async.
+struct Rec20 {
+    public int value;
+    public managed<Rec20> next;
+}
+
+enum Kind20 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer20 {
+    int function size_20();
+}
+
+impl Sizer20 for Rec20 {
+    int function size_20() {
+        return self.value;
+    }
+}
+
+int function process_20(Rec20 rec, int seed) {
+    register let int base = seed + 20;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_20(Kind20 kind) {
+    return match kind {
+        Kind20.Empty => 0,
+        Kind20.Small(int n) => n,
+        Kind20.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_20(Kind20 kind) {
+    switch (kind) {
+        case Kind20.Empty: {
+            return 0;
+        }
+        case Kind20.Small(int n): {
+            return n;
+        }
+        case Kind20.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_20(Channel<int> ch) {
+    bool ok = await channel.send(ch, 20);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 21: structs, enums, interfaces, closures, match/switch and async.
+struct Rec21 {
+    public int value;
+    public managed<Rec21> next;
+}
+
+enum Kind21 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer21 {
+    int function size_21();
+}
+
+impl Sizer21 for Rec21 {
+    int function size_21() {
+        return self.value;
+    }
+}
+
+int function process_21(Rec21 rec, int seed) {
+    register let int base = seed + 21;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_21(Kind21 kind) {
+    return match kind {
+        Kind21.Empty => 0,
+        Kind21.Small(int n) => n,
+        Kind21.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_21(Kind21 kind) {
+    switch (kind) {
+        case Kind21.Empty: {
+            return 0;
+        }
+        case Kind21.Small(int n): {
+            return n;
+        }
+        case Kind21.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_21(Channel<int> ch) {
+    bool ok = await channel.send(ch, 21);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 22: structs, enums, interfaces, closures, match/switch and async.
+struct Rec22 {
+    public int value;
+    public managed<Rec22> next;
+}
+
+enum Kind22 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer22 {
+    int function size_22();
+}
+
+impl Sizer22 for Rec22 {
+    int function size_22() {
+        return self.value;
+    }
+}
+
+int function process_22(Rec22 rec, int seed) {
+    register let int base = seed + 22;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_22(Kind22 kind) {
+    return match kind {
+        Kind22.Empty => 0,
+        Kind22.Small(int n) => n,
+        Kind22.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_22(Kind22 kind) {
+    switch (kind) {
+        case Kind22.Empty: {
+            return 0;
+        }
+        case Kind22.Small(int n): {
+            return n;
+        }
+        case Kind22.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_22(Channel<int> ch) {
+    bool ok = await channel.send(ch, 22);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 23: structs, enums, interfaces, closures, match/switch and async.
+struct Rec23 {
+    public int value;
+    public managed<Rec23> next;
+}
+
+enum Kind23 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer23 {
+    int function size_23();
+}
+
+impl Sizer23 for Rec23 {
+    int function size_23() {
+        return self.value;
+    }
+}
+
+int function process_23(Rec23 rec, int seed) {
+    register let int base = seed + 23;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_23(Kind23 kind) {
+    return match kind {
+        Kind23.Empty => 0,
+        Kind23.Small(int n) => n,
+        Kind23.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_23(Kind23 kind) {
+    switch (kind) {
+        case Kind23.Empty: {
+            return 0;
+        }
+        case Kind23.Small(int n): {
+            return n;
+        }
+        case Kind23.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_23(Channel<int> ch) {
+    bool ok = await channel.send(ch, 23);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
+
+// Section 24: structs, enums, interfaces, closures, match/switch and async.
+struct Rec24 {
+    public int value;
+    public managed<Rec24> next;
+}
+
+enum Kind24 {
+    Empty,
+    Small(int),
+    Large(int, int)
+}
+
+interface Sizer24 {
+    int function size_24();
+}
+
+impl Sizer24 for Rec24 {
+    int function size_24() {
+        return self.value;
+    }
+}
+
+int function process_24(Rec24 rec, int seed) {
+    register let int base = seed + 24;
+    let fn(int) -> int scale = |x: int| -> int { return x * 2 + base; };
+    var int total = 0;
+    var int index = 0;
+    while (index < 3) {
+        total += scale(index);
+        index += 1;
+    }
+    let int scaled = scale(rec.value);
+    // Comment inside function body: let int fake = "not code";
+    print(scaled + total);
+    return scaled;
+}
+
+int function match_24(Kind24 kind) {
+    return match kind {
+        Kind24.Empty => 0,
+        Kind24.Small(int n) => n,
+        Kind24.Large(int a, int b) => a + b
+    };
+}
+
+int function switch_24(Kind24 kind) {
+    switch (kind) {
+        case Kind24.Empty: {
+            return 0;
+        }
+        case Kind24.Small(int n): {
+            return n;
+        }
+        case Kind24.Large(int a, int b): {
+            return a + b;
+        }
+    }
+}
+
+async int function worker_24(Channel<int> ch) {
+    bool ok = await channel.send(ch, 24);
+    channel.close(ch);
+    return ok ? 1 : 0;
+}
