@@ -652,7 +652,17 @@ function resolveLocalBinding(index, name, offset) {
 
 function callAt(index, offset) {
   const tokens = index.codeTokens;
-  const position = tokenIndexAtOffset(index, offset);
+  let position = tokenIndexAtOffset(index, offset);
+  if (
+    position >= 0 &&
+    tokens[position].start === offset &&
+    (tokens[position].value === ')' ||
+      tokens[position].value === ']' ||
+      tokens[position].value === '}' ||
+      tokens[position].value === ',')
+  ) {
+    position -= 1;
+  }
   if (position < 0) {
     return undefined;
   }
@@ -674,7 +684,7 @@ function callAt(index, offset) {
     if (value !== '(') {
       continue;
     }
-    if (offset < token.start) {
+    if (offset <= token.start) {
       continue;
     }
     const close = index.bracketMatches.get(cursor);

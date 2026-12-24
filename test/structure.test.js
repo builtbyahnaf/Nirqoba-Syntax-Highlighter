@@ -211,6 +211,29 @@ test('call detection reports receivers for member calls and skips generic argume
   assert.equal(memberCall.activeParameter, 0);
 });
 
+test('call detection handles argument, comma and empty-call boundaries', () => {
+  const text = [
+    'module edge;',
+    'int function add(int a, int b) { return a + b; }',
+    'int function main() {',
+    '    let int x = add(1, 2);',
+    '    let int y = add();',
+    '}'
+  ].join('\n');
+  const index = buildSymbolIndex(text);
+  const callStart = text.indexOf('add(1, ');
+
+  assert.equal(callAt(index, callStart + 5).activeParameter, 0);
+  assert.equal(callAt(index, callStart + 7).activeParameter, 1);
+  assert.equal(callAt(index, text.indexOf('2);', callStart)).activeParameter, 1);
+
+  const emptyCall = text.indexOf('add()');
+  const betweenParens = callAt(index, emptyCall + 4);
+  assert.equal(betweenParens.calleeToken.value, 'add');
+  assert.equal(betweenParens.activeParameter, 0);
+  assert.equal(callAt(index, emptyCall + 3), undefined);
+});
+
 test('statement bounds and token lookups stay inside the requested structure', () => {
   const text = [
     'module bounds;',
