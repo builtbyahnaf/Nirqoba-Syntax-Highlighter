@@ -2,6 +2,42 @@
 
 All notable changes to the Nirqoba VS Code extension are recorded here.
 
+## [0.7.0] - 2026-12-24
+
+Release-readiness update: grammar, standard-library data, snippets, fixtures, real Extension Host tests, automatic test discovery, CI and packaging metadata. The extension remains fully offline with no runtime dependencies.
+
+### Added
+
+- `icon.png` (128×128) derived from the Nirqoba brand gradient (`#1C4AC2` → `#5B35EC`), plus `icon`, `repository`, `bugs` and `homepage` manifest metadata.
+- Grammar scopes for `propagate`, ranges (`..`, `..=`), `comptime`, `readonly`, `register`, `where`, `static_assert`, contextual `manual`/`managed` ownership modifiers and `managed<T>`/`manual<T>` memory types.
+- Grammar highlighting for standard-library receivers `math3d`, `text_map`, `random` and `terminal`, including chained type-qualified calls for `random.Rng`, `terminal.Terminal` and `terminal.KeyEvent` only.
+- Verified standard-library data for `math3d` (38 APIs), `text_map` (5), `random` (5), `Rng` (13), `terminal` (2), `Terminal` (15) and `KeyEvent` (6), plus types `Vec3`, `Vec4`, `Mat4`, `Rng`, `Terminal` and `KeyEvent`. Completion now exposes 151 entries and 27 modules; hover covers the new qualified APIs.
+- 12 snippets (38 total): closures (`closurefn`, `closure`), generic function with `where` (`genericfn`), `comptime`, `register`, `ownedptr`, `borrowptr`, `reprc`, `channel`, `propagate`, `try` and `impldrop`.
+- Fixture corpus expanded from 7 to 25 `.nrqba` files: 8 new valid programs covering closures, comments/literals, generics, nested declarations, ownership, standard-library usage, a realistic app and a 1,627-line stress file, plus 10 malformed files covering every diagnostic code. `test/fixtures.test.js` checks diagnostics, indexing and TextMate scopes.
+- Real VS Code Extension Host test harness (`@vscode/test-electron`) and 9-test suite covering activation, providers, snippets, diagnostics lifecycle and document cache behavior; run with `npm run test:integration`.
+- GitHub Actions workflow `.github/workflows/ci.yml`: unit tests on Node 22 and 24, Extension Host tests under `xvfb`, and VSIX packaging with required/forbidden content checks. No publishing, release automation or secrets.
+- `test/release.test.js` guards release metadata, the icon, lockfile version alignment, VSIX exclusions and CI requirements.
+
+### Changed
+
+- `npm test` and `npm run test:unit` now discover all `test/*.test.js` files through `scripts/run-unit-tests.js` instead of a hand-maintained list in `package.json`.
+- Differential testing records an intentional v0.7.0 baseline in `test/snapshots/v0.7.0-differential.json`; the v0.5.0 snapshot is preserved as historical reference.
+- `.vscodeignore` excludes `docs/**` and `.vscode-test/**` in addition to tests, scripts, CI files and lockfiles.
+- `package` script drops the `--allow-missing-repository` workaround now that repository metadata is present.
+- Test suite expanded from 154 to 173 passing unit tests across 16 files; all existing tests are preserved.
+- Documentation (README, ARCHITECTURE, STATUS, TODO) updated for the 0.7.0 surface and release process.
+
+### Fixed
+
+- Parser member scanning no longer loses alignment after nested braces inside a method body.
+- Symbol indexing resolves `sizeof(T)` type arguments without crashing or shadowing outer types when a local declaration uses the same name.
+
+### Validation
+
+- `npm test`: 173/173 passing; Extension Host suite in VS Code 1.146.0: 9/9 passing.
+- Final VSIX built with `npm run package`, inspected for required/forbidden contents, installed into an isolated VS Code profile and smoke-checked locally.
+- Publisher `nirqoba` remains a local placeholder until a real Marketplace publisher ID is supplied; nothing has been pushed or published.
+
 ## [0.6.0] - 2026-12-16
 
 ### Added
