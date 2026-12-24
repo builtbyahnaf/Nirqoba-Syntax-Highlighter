@@ -360,6 +360,14 @@ test('type aliases need an equals sign only when the declaration is terminated',
   assert.deepEqual(analyze(source(['module app;', 'type Handle', 'struct Point {', '}'])), []);
 });
 
+test('type aliases with nested generic arguments still require an equals sign', () => {
+  const diagnostic = only(source(['module app;', 'type Alias Foo<Bar<Baz>>;']), 'NRQ2003');
+  assertRange(diagnostic, 1, 5, 1, 10);
+  assert.equal(diagnostic.message, "Type alias 'Alias' requires '='.");
+
+  assert.deepEqual(analyze(source(['module app;', 'type Alias = Foo<Bar<Baz>>;'])), []);
+});
+
 test('duplicate declarations in the same scope report the later declaration', () => {
   const text = source([
     'module app;',

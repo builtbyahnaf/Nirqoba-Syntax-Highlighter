@@ -195,8 +195,10 @@ function diagnoseTypeAliases(index) {
       }
       if (value === '(' || value === '[' || value === '{' || value === '<') {
         depth += 1;
-      } else if (value === ')' || value === ']' || value === '}' || isAngleCloseRun(value)) {
+      } else if (value === ')' || value === ']' || value === '}') {
         depth = Math.max(0, depth - 1);
+      } else if (isAngleCloseRun(value)) {
+        depth = Math.max(0, depth - value.length);
       }
     }
 
