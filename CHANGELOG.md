@@ -40,7 +40,7 @@ Diagnostic precision, safe local quick fixes and performance update: stricter di
 ### Validation
 
 - `npm test`: 228/228 passing; real Extension Host suite in VS Code 1.146.0: 15/15 passing.
-- Final VSIX built, inspected for required/forbidden contents, installed into a fresh isolated VS Code profile and smoke-validated locally (activation, providers/navigation, diagnostics, quick-fix code actions, live settings and snippets).
+- Final VSIX `nirqoba-syntax-highlighter-0.9.0.vsix`: 23 entries, 91,010 bytes, SHA-256 `9CF791A95F060AB5596720C7C51AB23619F9EE034A0F0643241880AE4F7883CA`; inspected for required/forbidden contents, installed into a fresh isolated VS Code profile and 6/6 installed-package smoke checks passed (activation/version and language registration, symbols/completion/hover/navigation, diagnostics with expected codes/severities, `NRQ1018` range and real quick-fix application with immediate diagnostic refresh, live settings and disabled mode, snippet expansion).
 - Publisher `nirqoba` remains a local placeholder; nothing has been pushed, tagged remotely or published.
 
 ## [0.8.0] - 2026-12-24
