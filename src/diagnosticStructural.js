@@ -7,12 +7,18 @@ const {
   rangeOfToken,
   makeDiagnostic,
   related,
-  isAngleCloseRun
+  isAngleCloseRun,
+  collectVisibilityContext
 } = require('./diagnosticShared');
 
 const GENERIC_DECLARATION_KINDS = new Set([
   'function', 'method', 'struct', 'class', 'interface', 'enum', 'type', 'impl'
 ]);
+const DECLARATION_STOPS = new Set([
+  'module', 'import', 'function', 'struct', 'class', 'interface', 'enum', 'impl',
+  'type', 'let', 'var', 'const'
+]);
+const OWNERSHIP_QUALIFIERS = new Set(['owned', 'shared', 'managed', 'manual', 'borrow']);
 
 function findStackMatch(stack, closer) {
   const opener = OPENER_FOR[closer];
@@ -288,12 +294,178 @@ function diagnoseGenerics(index) {
   return diagnostics;
 }
 
+function scanAngleList(index, openIndex) {
+  let depth = 0;
+  for (let cursor = openIndex; cursor < index.codeTokens.length; cursor += 1) {
+    const value = index.codeTokens[cursor].value;
+    if (value === '<') {
+      depth += 1;
+    } else if (isAngleCloseRun(value)) {
+      depth -= value.length;
+      if (depth <= 0) {
+        return { closed: true, closeIndex: cursor };
+      }
+    } else if (depth > 0 && (value === '{' || value === ';' || value === '(' || value === ')')) {
+      return { closed: false, terminated: true };
+    }
+  }
+  return { closed: false, terminated: false };
+}
+
+function findImplKeywordIndex(index, record) {
+  const start = index.tokenIndexByStart.get(record.declaration.startOffset);
+  if (start === undefined) {
+    return undefined;
+  }
+  for (let cursor = start; cursor < index.codeTokens.length; cursor += 1) {
+    const token = index.codeTokens[cursor];
+    if (token.start >= record.selection.startOffset) {
+      break;
+    }
+    if (token.value === 'impl') {
+      return cursor;
+    }
+  }
+  return undefined;
+}
+
+function genericListForRecord(index, record) {
+  const anchor = record.kind === 'impl'
+    ? findImplKeywordIndex(index, record)
+    : index.tokenIndexByStart.get(record.selection.startOffset);
+  if (anchor === undefined) {
+    return undefined;
+  }
+  const openIndex = anchor + 1;
+  const openToken = index.codeTokens[openIndex];
+  if (!openToken || openToken.value !== '<') {
+    return undefined;
+  }
+  return { openIndex, ...scanAngleList(index, openIndex) };
+}
+
+function splitTopLevelSegments(index, start, endExclusive) {
+  const segments = [];
+  let segmentStart = start;
+  let angleDepth = 0;
+  let cursor = start;
+
+  while (cursor < endExclusive) {
+    const token = index.codeTokens[cursor];
+    if (token.value === '(' || token.value === '[' || token.value === '{') {
+      const match = index.bracketMatches.get(cursor);
+      if (match !== undefined && match < endExclusive) {
+        cursor = match + 1;
+        continue;
+      }
+    }
+    if (token.value === '<') {
+      angleDepth += 1;
+    } else if (isAngleCloseRun(token.value)) {
+      angleDepth = Math.max(0, angleDepth - token.value.length);
+    }
+    if (token.value === ',' && angleDepth === 0) {
+      segments.push({ start: segmentStart, end: cursor, commaIndex: cursor });
+      segmentStart = cursor + 1;
+    }
+    cursor += 1;
+  }
+  segments.push({ start: segmentStart, end: endExclusive, commaIndex: undefined });
+  return segments;
+}
+
+function genericTargetLabel(record) {
+  return record.kind === 'impl' ? 'impl declaration' : `'${record.name}'`;
+}
+
+function diagnoseReservedTraits(index) {
+  const diagnostics = [];
+  for (let cursor = 0; cursor < index.codeTokens.length; cursor += 1) {
+    const token = index.codeTokens[cursor];
+    if (token.type !== 'keyword' || token.value !== 'trait') {
+      continue;
+    }
+    const previous = index.codeTokens[cursor - 1];
+    if (previous && (previous.value === '.' || previous.value === '::')) {
+      continue;
+    }
+    diagnostics.push(
+      makeDiagnostic(
+        'NRQ1007',
+        rangeOfToken(token),
+        "`trait` is reserved; use an `interface` declaration with `impl` instead."
+      )
+    );
+  }
+  return diagnostics;
+}
+
+function diagnoseVisibilityModifiers(index) {
+  const diagnostics = [];
+  const groups = new Map();
+
+  for (const context of collectVisibilityContext(index)) {
+    if (!context.allowed) {
+      continue;
+    }
+    const key = context.record ? context.record.id : `statement:${context.statementStart}`;
+    const group = groups.get(key);
+    if (group) {
+      group.push(context);
+    } else {
+      groups.set(key, [context]);
+    }
+  }
+
+  for (const group of groups.values()) {
+    if (group.length < 2) {
+      continue;
+    }
+    const first = group[0];
+    const conflicting = group.find((entry) => entry.token.value !== first.token.value);
+    if (conflicting) {
+      diagnostics.push(
+        makeDiagnostic(
+          'NRQ1008',
+          rangeOfToken(conflicting.token),
+          `Conflicting visibility modifiers '${first.token.value}' and '${conflicting.token.value}'.`,
+          [
+            related(
+              `First visibility modifier '${first.token.value}' is here.`,
+              rangeOfToken(first.token)
+            )
+          ]
+        )
+      );
+      continue;
+    }
+    const duplicate = group[1];
+    diagnostics.push(
+      makeDiagnostic(
+        'NRQ1009',
+        rangeOfToken(duplicate.token),
+        `Duplicate visibility modifier '${duplicate.token.value}'.`,
+        [
+          related(
+            `First visibility modifier '${first.token.value}' is here.`,
+            rangeOfToken(first.token)
+          )
+        ]
+      )
+    );
+  }
+
+  return diagnostics;
+}
+
 function diagnoseStructural(index) {
   return [
     ...diagnoseDelimiters(index),
     ...diagnoseLiterals(index),
     ...diagnoseDeclarations(index),
-    ...diagnoseGenerics(index)
+    ...diagnoseGenerics(index),
+    ...diagnoseReservedTraits(index),
+    ...diagnoseVisibilityModifiers(index)
   ];
 }
 
@@ -302,5 +474,7 @@ module.exports = {
   diagnoseDelimiters,
   diagnoseLiterals,
   diagnoseDeclarations,
-  diagnoseGenerics
+  diagnoseGenerics,
+  diagnoseReservedTraits,
+  diagnoseVisibilityModifiers
 };
