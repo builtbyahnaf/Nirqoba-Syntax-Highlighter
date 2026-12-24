@@ -1,0 +1,6 @@
+module malformed_unexpected_closer;
+
+int function main() {
+    return 0;
+}
+}

@@ -1,0 +1,4 @@
+module malformed_unclosed_struct;
+
+struct Broken {
+    public int value;

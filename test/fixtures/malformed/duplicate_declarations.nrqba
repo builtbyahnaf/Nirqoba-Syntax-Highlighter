@@ -1,0 +1,9 @@
+module malformed_duplicate_declarations;
+
+int function duplicate() {
+    return 1;
+}
+
+int function duplicate() {
+    return 2;
+}

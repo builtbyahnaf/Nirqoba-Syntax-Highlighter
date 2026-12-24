@@ -1,0 +1,6 @@
+module malformed_mismatched_closer;
+
+int function main() {
+    let int[3] values = [1, 2, 3);
+    return values[0];
+}

@@ -1,0 +1,11 @@
+module malformed_impl;
+
+struct Point {
+    public int x;
+}
+
+impl Sized Point {
+    int function size() {
+        return 4;
+    }
+}

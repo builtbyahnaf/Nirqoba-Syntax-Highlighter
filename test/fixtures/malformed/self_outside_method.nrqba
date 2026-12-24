@@ -1,0 +1,5 @@
+module malformed_self_outside_method;
+
+int function main() {
+    return self.value;
+}

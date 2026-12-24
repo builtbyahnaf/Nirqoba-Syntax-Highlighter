@@ -1,0 +1,7 @@
+module malformed_unterminated_string;
+
+const string BROKEN = "open without a closing quote;
+
+int function main() {
+    return 0;
+}

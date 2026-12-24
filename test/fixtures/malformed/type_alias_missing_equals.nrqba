@@ -1,0 +1,3 @@
+module malformed_type_alias;
+
+type Handle;

@@ -1,0 +1,5 @@
+module malformed_unclosed_generic;
+
+struct Box<T {
+    T value;
+}
