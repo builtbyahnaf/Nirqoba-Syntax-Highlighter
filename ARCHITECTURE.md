@@ -1,6 +1,6 @@
 # Local Intelligence Architecture
 
-This document describes the offline language services in version 0.9.5 (release candidate). Everything runs inside the VS Code extension host. There is no language server, compiler call, network request, background worker or runtime dependency.
+This document describes the offline language services in version 0.10.0 (Advanced Editor Experience & Structural Intelligence). Everything runs inside the VS Code extension host. There is no language server, compiler call, network request, background worker or runtime dependency. The 0.10.0 editor providers, the shared structure layer, settings and benchmark methodology are documented in the dedicated sections below; all 0.9.5 parser, index, diagnostics and quick-fix behavior remains unchanged.
 
 ## Pipeline
 
@@ -16,6 +16,8 @@ declaration scan -> hierarchy -> members
    v
 src/symbolIndex.js: identity, scope segments, name maps, qualified names, verified references
    |
+   +--> src/structure.js: cached headers, parameters, generics, modifiers, signatures, brace depths, local bindings, call contexts, statement bounds
+   |
    +--> src/diagnosticStructural.js: delimiters, literals, names, generics, modifiers, signatures, ownership placement
    |
    +--> src/diagnosticSymbols.js: duplicates, impl headers, type aliases and self
@@ -24,7 +26,15 @@ src/symbolIndex.js: identity, scope segments, name maps, qualified names, verifi
    |
    +--> src/diagnostics.js: diagnoseIndex over one index with option filtering, deduplication and sorting
    |
-   +--> src/languageService.js: symbols, completion contexts, hover lookup
+   +--> src/languageService.js: symbols, completion contexts (including scoped locals and parsed members), hover lookup
+   |
+   +--> src/semanticTokens.js: parser-derived semantic token list cached on the index and delta encoding
+   |
+   +--> src/formatter.js: conservative token-preserving document, range and on-type formatting
+   |
+   +--> src/signatureHelp.js: structural and verified built-in signature resolution
+   |
+   +--> src/foldingRanges.js, src/selectionRanges.js: cached folding ranges and nested selection chains
    |
    v
 src/documentState.js: versioned WeakMap cache of one index plus per-options diagnostics per document
@@ -32,7 +42,7 @@ src/documentState.js: versioned WeakMap cache of one index plus per-options diag
    +--> src/quickFixes.js: deterministic minimal edits for supported diagnostics
    |
    v
-src/extension.js: cached providers, quick-fix code actions, one diagnostic collection, lifecycle invalidation and setting-driven refresh
+src/extension.js: 14 cached providers, quick-fix code actions, semantic token emitter, one diagnostic collection, lifecycle invalidation and setting-driven refresh
 ```
 
 Diagnostic modules:
@@ -46,6 +56,17 @@ Diagnostic modules:
 | `src/diagnosticDeclarations.js` | Visibility misuse (`NRQ2014`), interface method bodies (`NRQ2015`), required method bodies (`NRQ2016`), module/import placement (`NRQ2017`-`NRQ2020`) and `main` signatures (`NRQ2021`). |
 | `src/diagnostics.js` | Public `analyze`, `diagnoseIndex` over an existing index, option normalization/filtering, deduplication, sorting and re-exports. |
 | `src/quickFixes.js` | Deterministic quick-fix construction from indexed diagnostics, exact line-start offset mapping and minimal edits. |
+
+Editor feature modules added in 0.10.0:
+
+| Module | Responsibility |
+| --- | --- |
+| `src/structure.js` | Pure structural query layer over the cached parser index: header bounds, parameters, generics, modifiers, signatures, brace depths, local bindings, local and generic name resolution, call contexts and statement bounds. Caches a structure table on `index.structure` (and brace depths on `index.braceDepths`). |
+| `src/semanticTokens.js` | Semantic token legend, classification from index records, local bindings, parameters, generics and verified built-in data, cached on `index.semanticTokens`, and VS Code delta encoding. |
+| `src/formatter.js` | Line-based conservative formatting: indentation from brace/paren depth, safe inter-token spacing, verbatim literals and comments, CRLF preservation, structural-unsafe bailout, range isolation and on-type edits. |
+| `src/signatureHelp.js` | Structural signature extraction and resolution for local functions/methods, `self.` members, unique local type receivers, documented built-in functions and documented member APIs; nested-parenthesis active parameter calculation. |
+| `src/foldingRanges.js` | Declaration, multiline block comment and contiguous import-group folding ranges cached on `index.foldingRanges`. |
+| `src/selectionRanges.js` | Inner-to-outer selection chains from nearest token, enclosing statement, enclosing declaration or bracket group and full document. |
 
 `src/languageData.js` owns the bundled keyword, type, built-in, module and member API tables plus hover metadata. It has no VS Code imports. It exposes 151 completion entries (62 keywords, 60 types, 29 built-ins), 27 standard modules and 126 qualified member APIs across 20 receiver tables (`memory`, `list`, `text`, `string`, `result`, `channel`, `task`, `math`, `fs`, `file`, `env`, `time`, `drop`, `math3d`, `text_map`, `random`, `Rng`, `terminal`, `Terminal`, `KeyEvent`). Types `Vec3`, `Vec4`, `Mat4`, `Rng`, `Terminal` and `KeyEvent` come from the language reference; entries are hand-curated from verified documentation and never generated or invented.
 
@@ -213,7 +234,7 @@ There is no undefined-name pass. Imports, external names, unknown calls, arbitra
 
 The VS Code adapter creates one `createDiagnosticCollection('nirqoba')`, analyses open, changed and saved Nirqoba documents, and deletes a document's diagnostics when it closes. Existing open documents are analysed once at activation.
 
-Five resource-scoped boolean settings are contributed in `package.json` and read per document with `vscode.workspace.getConfiguration('nirqoba', document.uri).get('diagnostics.<key>')`:
+For diagnostics, five resource-scoped boolean settings are contributed in `package.json` and read per document with `vscode.workspace.getConfiguration('nirqoba', document.uri).get('diagnostics.<key>')`:
 
 | Setting | Key passed to `diagnoseIndex` |
 | --- | --- |
@@ -223,15 +244,15 @@ Five resource-scoped boolean settings are contributed in `package.json` and read
 | `nirqoba.diagnostics.reference` | `reference` |
 | `nirqoba.diagnostics.showInformation` | `showInformation` |
 
-All default to `true`, preserving the v0.7.0 set of findings. `readDiagnosticOptions` only forwards boolean values; anything else falls back to defaults. When `enabled` is `false`, the adapter deletes the collection entry for the document and returns without calling `getDocumentAnalysis` or `getDocumentDiagnostics`, so no parse, index build or diagnostic pass runs. Other settings filter passes as described above. The workspace `onDidChangeConfiguration` listener checks whether `nirqoba.diagnostics` or any individual key changed and, if so, refreshes every open Nirqoba document immediately. Provider functionality (outline, navigation, rename, completion, hover) never consults diagnostic settings and keeps working while diagnostics are disabled.
+All default to `true`, preserving the v0.7.0 set of findings. `readDiagnosticOptions` only forwards boolean values; anything else falls back to defaults. When `enabled` is `false`, the adapter deletes the collection entry for the document and returns without calling `getDocumentAnalysis` or `getDocumentDiagnostics`, so no parse, index build or diagnostic pass runs. Other settings filter passes as described above. The workspace `onDidChangeConfiguration` listener checks whether `nirqoba.diagnostics` or any individual key changed and, if so, refreshes every open Nirqoba document immediately. Editor provider functionality (outline, navigation, rename, completion, hover, semantic tokens, formatting, signature help, folding ranges and selection ranges) never consults diagnostic settings and keeps working while diagnostics are disabled.
 
-The adapter registers seven providers (document symbols, completion, hover, definition, references, rename and code actions) plus five workspace listeners and the diagnostic collection, for 13 subscriptions. `NirqobaCodeActionProvider` runs only for Nirqoba documents with diagnostics enabled. It takes context diagnostics, filters them by the requested range and by live settings (category and information visibility from the catalog), and only falls back to cached document diagnostics when the context list is empty. Unsupported diagnostics produce no action. Returned actions are `QuickFix` kind with exact workspace edits and carry the associated diagnostic when supplied by the context. Applying an edit triggers the normal change lifecycle, so diagnostics refresh immediately after a fix or manual edit.
+As of 0.9.5 the adapter registered seven providers (document symbols, completion, hover, definition, references, rename and code actions) plus five workspace listeners and the diagnostic collection, for 13 subscriptions. In 0.10.0 the registration grew to fourteen providers (adding semantic tokens, document formatting, range formatting, on-type formatting, signature help, folding ranges and selection ranges), five workspace listeners, the diagnostic collection and the semantic tokens change emitter, for 21 subscriptions; see "Editor settings, provider registration and refresh (0.10.0)" above. `NirqobaCodeActionProvider` runs only for Nirqoba documents with diagnostics enabled. It takes context diagnostics, filters them by the requested range and by live settings (category and information visibility from the catalog), and only falls back to cached document diagnostics when the context list is empty. Unsupported diagnostics produce no action. Returned actions are `QuickFix` kind with exact workspace edits and carry the associated diagnostic when supplied by the context. Applying an edit triggers the normal change lifecycle, so diagnostics refresh immediately after a fix or manual edit.
 
 ### Per-document analysis cache
 
 `src/documentState.js` owns a module-level `WeakMap` keyed by the VS Code document object. Each entry stores the document version, text, built symbol index, a default `diagnostics` field and a `diagnosticsByOptions` `Map` keyed by the five-bit option key. `getDocumentAnalysis(document)` validates the entry by numeric `document.version`; for unversioned documents it compares `getText()` with the cached text. A mismatch rebuilds the entry. `getDocumentDiagnostics(document, options)` normalizes the options, returns the existing result for that key when cached, and otherwise runs `diagnoseIndex` on the cached index. The default key also populates `state.diagnostics` so existing callers see no change.
 
-Because the option key space is five booleans, each document state holds at most 32 diagnostic result lists, all released with the state on edit invalidation or close. Navigation and diagnostic passes share the same index.
+Because the option key space is five booleans, each document state holds at most 32 diagnostic result lists, all released with the state on edit invalidation or close. Navigation, editor and diagnostic passes share the same index. In 0.10.0 the index also holds the lazily cached `structure`, `semanticTokens`, `braceDepths` and `foldingRanges` data, so all of them are invalidated together on edit and released with the state on close. Selection ranges are not stored on the index; they are recomputed per request.
 
 Lifecycle rules are explicit:
 
@@ -271,16 +292,115 @@ The parser itself only keeps the outline useful while the user types; it does no
 | Context | Trigger examples | Entries |
 | --- | --- | --- |
 | `modules` | `import `, `import li` | standard modules and imports already in the document |
-| `types` | `let `, `var `, `as `, `-> `, `ptr `, `borrow `, `where T: `, `Result<` | known types and local type declarations |
-| `members` | `memory.`, `memory.al`, `list.`, `task.`, `self.` | verified APIs or enclosing type members |
+| `types` | `let `, `var `, `as `, `-> `, `ptr `, `borrow `, `where T: `, `Result<` | known types, local type declarations and in-scope generic parameters |
+| `members` | `memory.`, `memory.al`, `list.`, `task.`, `self.`, `LocalType.` | verified APIs, enclosing type members or parsed local-type members |
 | `none` | declaration names, unknown member access | no suggestions |
-| `all` | ordinary expression positions | all 151 static entries |
+| `all` | ordinary expression positions | 151 bundled entries plus in-scope locals, parameters, generic parameters and document functions when an index is supplied |
 
-`self.` and type positions read declarations from the current document, using the provided cached index when available. `self.` finds the innermost enclosing container and lists that container's fields and methods. Type positions add local struct, class, interface, enum and type-alias names after the bundled types, with duplicate labels removed. Import positions add aliases or module names already imported by the document. Other member menus are receiver-filtered from the bundled API tables. Unknown receivers return no suggestions instead of keyword noise.
+`self.` and type positions read declarations from the current document, using the provided cached index when available. `self.` finds the innermost enclosing container and lists that container's fields and methods (plus impl target members). Type positions add local struct, class, interface, enum and type-alias names and in-scope generic parameters after the bundled types, with duplicate labels removed. Import positions add aliases or module names already imported by the document. Other member menus are receiver-filtered from the bundled API tables; an identifier receiver that is not a local binding or generic parameter and does not match a bundled receiver may list parsed fields and methods of a local type record with that name. Unknown and local-variable receivers return no suggestions instead of keyword noise. In 0.10.0 the completion provider obtains the document analysis on demand, so the first completion request uses the indexed structure even before diagnostics have run.
 
 ## Hover
 
 `findDocumentationForLine(lineText, character)` first checks for a qualified receiver (`memory.allocate`, `math3d.mat4_identity`, `terminal.Terminal.new`) and resolves the member entry, then falls back to the bundled word table. Entries may contain a summary, signature, example and notes. The VS Code adapter renders them as Markdown with `nirqoba` code blocks.
+
+In 0.10.0 the hover provider first tries local hover, using the same document index:
+
+- a local parameter, `let`/`var`/`const` binding or generic type parameter resolved at the position shows its local kind and, for parameters, its declared parameter text; a binding shows its keyword;
+- a member after `self.` shows its kind, owning type name and structural signature when the member resolves uniquely;
+- a locally resolved declaration shows its kind and structural signature.
+
+Local hover returns plain Markdown with `nirqoba` code fences and falls back to the bundled documentation lookup when nothing local resolves. Unknown words still produce no hover.
+
+## Structure layer (0.10.0)
+
+`src/structure.js` is a pure module shared by every editor provider. It works only from the token stream and symbol index already cached for the document; it never re-tokenizes, invokes the parser separately or fabricates types. `ensureStructure(index)` lazily builds and stores `index.structure`:
+
+- `byId[record.id]` holds each record's header bounds (`headerOf`), parameter list (`parametersOf`), generic parameters (`genericsOf`), prefix modifiers (`modifiersOf`) and collapsed signature text (`signatureOf`).
+- `bindings` collects `let`/`var`/`const` names with depth, scope record and name range; `bindingsByName`, `parametersByName` and `genericsByName` group them for lookup.
+- Parameters are collected from declaration parameter lists, generic parameters from closed generic lists on functions, methods, types and impls (each entry carries an exact `range`), and both are grouped by name for shadowing-aware resolution.
+
+`resolveLocalBinding(index, name, offset)` returns the nearest binding that starts before the offset, has depth at most the reference depth and whose scope contains the reference scope; a later binding at the same or deeper level shadows an earlier one. `resolveLocalName` checks parameters and bindings; `resolveGenericName` checks generic parameters. `braceDepths`/`depthAtOffset` cache brace depth per code token. `callAt(index, offset)` scans backwards over balanced brackets to the innermost open call at the cursor (or at a comma or closer boundary), skips a generic argument list after the callee, and counts top-level commas before the cursor with nested `()`, `[]`, `<>` and brace awareness; incomplete calls use the last token as the provisional closer. It returns the callee token, optional `.`/`::` receiver token and `activeParameter`. `statementBoundsAt` scans outwards over balanced brackets to statement, colon or brace boundaries for selection ranges. `tokenAtOffset` and `tokenIndexAtOffset` provide binary-search token lookup.
+
+Every cache lives on the index object (`index.structure`, `index.braceDepths`, `index.semanticTokens`, `index.foldingRanges`), so an edit invalidates the index and all derived editor data together, and closing a document releases them with the document state. Producers and consumers never hold results beyond the index.
+
+## Semantic tokens (0.10.0)
+
+`computeSemanticTokens(index)` returns `{ line, character, length, tokenType, tokenModifiers }` entries and caches them on `index.semanticTokens`. The legend declared to VS Code is:
+
+- token types: `namespace`, `type`, `class`, `enum`, `interface`, `struct`, `typeParameter`, `parameter`, `variable`, `property`, `enumMember`, `function`, `method`;
+- token modifiers: `declaration`, `readonly`, `static`, `defaultLibrary`.
+
+Classification rules:
+
+- Declarations and verified references use the indexed record kind (`module` to `namespace`, `struct`, `class`, `interface`, `enum`, `type`, `function`, `method`, `field` to `property`, `variant` to `enumMember`). Declaration-name tokens get the `declaration` modifier; matching `static`/`readonly` prefix modifiers and built-in default-library markers are added where established.
+- Local bindings, parameters and generic type parameters are classified in their scopes using the same shadowing-aware resolution as completion and signature help; references that resolve to them use `variable`, `parameter` or `typeParameter`.
+- Documented built-in modules, types and functions from `src/languageData.js` are marked `defaultLibrary`. Qualified built-in member names are classified when the receiver is a documented module or built-in type; import-alias member calls and unknown receiver members are left to TextMate.
+- Keyword and storage-modifier keyword tokens are never given semantic token types. Multi-line tokens are skipped.
+- A claimed-offset set prevents a token from receiving more than one classification; the parser/index remains authoritative for what is classified.
+
+The VS Code provider checks `isNirqobaDocument`, checks `nirqoba.semanticHighlighting.enabled` for that document and returns `undefined` without touching analysis when disabled. Otherwise it obtains the index from `getDocumentAnalysis(document)`, computes cached tokens and returns `new vscode.SemanticTokens(encodeSemanticTokens(tokens))`. Encoding emits standard five-integer deltas (deltaLine, deltaStart, length, tokenType index, tokenModifiers bitset). Because the token list is cached on the index and the emitter refreshes on Nirqoba edits when the setting is enabled, repeated requests do not recompute and edits cannot serve stale tokens.
+
+## Formatter (0.10.0)
+
+`src/formatter.js` is line-based and token-preserving with no VS Code imports and no external formatter.
+
+- `normalizeFormatOptions` accepts `{ indentWidth, useTabs }`: integer widths are clamped to 1 to 8 (default 4), non-integers fall back to 4, and `useTabs` accepts only booleans.
+- `analyzeLines` tokenizes the normalized text once, marks recognized generic angle tokens (`markGenericAngles`), records tokens per line, brace depth and paren/bracket depth per line, and lines occupied by multiline comments, strings or character literals (`skipLines`). `isStructurallyUnsafe` reports an unterminated block comment, string or character literal, or any unbalanced `()`, `[]` or `{}`; when unsafe, every formatting entry point returns the source unchanged.
+- Formatted lines are rebuilt from token values with `buildLine`/`needsSpace`: indentation follows depth (a leading closer reduces its own line by one level, and lines inside open parentheses gain one level); spaces before `, ; ) ] . ::` are removed; `,` and `;` are followed by one space; binary operators and `=` get surrounding spaces; recognized generic angle brackets stay tight; unary `- + * & ~` stay attached based on the previous token; `?` and `:` keep the presence or absence of the original adjacent gap; comments stay verbatim; blank or tokenless lines have trailing whitespace trimmed. Lines in `skipLines` are left byte-for-byte unchanged.
+- `formatDocument(text, options)` returns a string and preserves CRLF when the input used CRLF (`normalizeWithEol`). `formatRange(text, range, options)` computes line formatting from the whole tokenized document so brace depth is correct, but applies new text only to lines inside the inclusive range, treating an end at column 0 as exclusive; other lines are copied from the source. `formatOnType(text, position, character, options)` returns at most one line edit for the current line and only for `}` or newline; semicolons and other characters return `[]`. Formatting is idempotent because spacing rules depend only on token values and the presence of punctuation gaps.
+
+The VS Code providers map these strings to minimal `TextEdit`s: document formatting emits one full-document replace only when text changed (restoring the original CRLF); range formatting emits per-line replacements only for changed lines inside the range; on-type formatting emits one line replacement at the requested line. `readFormatOptions(document)` reads the two resource-scoped format settings on every request, so option changes take effect on the next format action. Unchanged output returns an empty edit list.
+
+## Signature help (0.10.0)
+
+`getSignatureHelp(index, offset)` uses `callAt` to locate the active call and `resolveCallee` to resolve it conservatively:
+
+- `self.name(` resolves through `selfMemberAt` inside the innermost enclosing class, struct, interface or `impl` block. Inherent `impl Box {` blocks are not indexed as impl scopes, so their members are not resolved this way.
+- `Receiver.name(` resolves only when `Receiver` is an identifier that is not shadowed by a local binding or generic parameter and uniquely names a local `struct`, `class`, `interface`, `enum` or `type` with exactly one non-ambiguous method of that name. Duplicate or ambiguous methods resolve to nothing. Otherwise the receiver falls back to documented built-in member data (`memberEntries(receiver)`), which requires a verified entry with a signature.
+- Unqualified `name(` is rejected when a local binding or generic parameter of that name resolves at the callee position (resolution only considers bindings declared at or before that offset and inside the reference scope, so a later binding does not hide an earlier call target). A locally resolved function or method must be unique; otherwise the documented built-in function table is consulted. Only built-in entries with `kind === 'builtin'` and a documented signature produce help; `input` has no documented signature and returns nothing.
+
+Locally resolved signatures come from the declaration's structural parameters (`structure.parameters`), with parameter labels exactly as declared; no types or documentation are invented. Built-in signatures are parsed from the bundled verified signature text with nested `<>`, `()` and `[]` awareness. Zero-parameter signatures return one signature with no parameters and `activeParameter: 0`. Otherwise `activeParameter` is `callAt`'s nested-parenthesis-aware count, clamped to the parameter count minus one. Calls with incomplete parentheses still resolve using the provisional closer. The result carries one signature (no overload sets), `activeSignature: 0`, and documentation only when the bundled entry provides it. Ambiguous, duplicate, shadowed, unresolved and undocumented callees return `undefined`. The provider registers with trigger characters `(` and `,` and retrigger character `,`.
+
+## Folding and selection ranges (0.10.0)
+
+`computeFoldingRanges(index)` caches `index.foldingRanges`. Ranges are deduplicated `{ start, end }` zero-based line pairs with `end > start`:
+
+- records of kind `struct`, `class`, `interface`, `enum`, `impl`, `function`, `method` and `type` fold from their header's first token line to the closing brace line when a body is matched, or to the terminator line (`;`) for body-less declarations with a terminator after the header;
+- block comment tokens that start with `/*` and span multiple lines fold from the comment's start line to its end line (an unclosed block comment that spans lines still folds to its consumed end);
+- contiguous runs of top-level import declarations fold as a group.
+
+The provider returns `FoldingRange[]` with `start` and `end`; invalid bounds are never produced because non-finite values and `end <= start` are skipped.
+
+`chainForOffset(index, offset)` returns ranges from innermost to outermost: the token at the offset (or a one-character fallback range when the cursor is between tokens), the enclosing statement from `statementBoundsAt`, enclosing declarations from the index, enclosing bracket groups, and the full document range. Ranges are appended only when they are not identical to the previous range and are contained by it, so the chain is strictly nested and ordered. `selectionRangesAt(index, offsets)` maps several offsets directly. The VS Code provider converts each chain into a linked `SelectionRange` (`parent` points outward) for each requested position; a position with no usable token still yields a valid full-document range. Selection ranges are not cached on the index and are recomputed per request.
+
+## Completion, hover and definition extensions (0.10.0)
+
+The completion service consumes the structure layer when an index is available:
+
+- In ordinary expression positions, `localSymbolEntries(index, offset)` adds fields and methods of each enclosing scope, in-scope parameters declared before the cursor, in-scope generic parameters, prior `let`/`var`/`const` bindings whose scope contains the cursor, and document functions. Entries are appended after the bundled completion table and deduplicated by label, so a bundled label wins a collision. The VS Code adapter assigns `sortText` groups so local bindings and members sort first, then generic parameters, local types, local functions, modules, types and the remaining bundled entries.
+- `self.` lists parsed fields and methods of the innermost enclosing container (plus the impl target when present). An identifier receiver first uses the bundled member table when it matches a known module or built-in type; otherwise, if the receiver is not a local binding or generic parameter, it lists parsed members of a local type record with that name. Other receivers produce no member menu; there is no receiver type inference.
+- Type positions add in-scope generic parameters and local types after the bundled types. Context detection uses token structure rather than line patterns alone; trailing type contexts such as `let T ` are classified before declaration branches. Unknown receivers and ordinary local-variable receivers still produce no suggestions.
+
+The completion provider obtains `getDocumentAnalysis(document)` on demand so scoped completion works on the first request before diagnostics have warmed the cache. Definition retains the existing indexed lookup and falls back to local binding, parameter or generic resolution at the token under the cursor. Hover uses the local lookup described above. All three providers normalize the incoming position with `positionOffset`, which wraps plain `{ line, character }` objects in a real `vscode.Position` before calling strict `TextDocument.offsetAt`.
+
+## Editor settings, provider registration and refresh (0.10.0)
+
+`package.json` contributes three resource-scoped editor settings in addition to the five diagnostic booleans:
+
+| Setting | Type / default | Reader and behavior |
+| --- | --- | --- |
+| `nirqoba.semanticHighlighting.enabled` | boolean / `true` | `readSemanticHighlightingEnabled(document)`: only a boolean disables; any other value defaults to `true`. Checked inside the semantic token provider before any analysis, and by the edit-driven refresh function so edits do not fire semantic refreshes while disabled. |
+| `nirqoba.format.indentWidth` | integer 1 to 8 / `4` | Read by `readFormatOptions(document)` on each formatting request and normalized (integer in 1 to 8, otherwise 4). |
+| `nirqoba.format.useTabs` | boolean / `false` | Read by `readFormatOptions(document)`; only booleans are accepted. |
+
+Activation creates one diagnostic collection, a semantic-tokens `EventEmitter`, and registers fourteen providers: document symbols, completion, hover, definition, references, rename, code actions, document semantic tokens, document formatting, range formatting, on-type formatting (`}` and `\n` first triggers), signature help (`(` and `,` triggers, `,` retrigger), folding ranges and selection ranges. Together with the five workspace listeners (open, change, save, close and configuration change), the collection and the emitter, `context.subscriptions` holds 21 entries.
+
+Lifecycle rules for the new providers:
+
+- Change events invalidate the document state, refresh diagnostics and, for Nirqoba documents with semantic highlighting enabled, fire the semantic tokens change event so VS Code requests fresh tokens.
+- Closing or changing a document releases the cached structure, semantic tokens and folding ranges along with its index; the semantic emitter holds no per-document state.
+- A configuration change affecting `nirqoba.semanticHighlighting` or `nirqoba.semanticHighlighting.enabled` fires the semantic emitter; disabling takes effect on the next provider request, where the provider returns `undefined` immediately. Format settings need no listener because they are read per request.
+- Every provider guards on `isNirqobaDocument` and returns empty/no result for other languages. Diagnostics disabled does not affect semantic tokens, formatting, signature help, folding, selection, completion, hover or navigation.
 
 ## Grammar and snippets (0.7.0)
 
@@ -292,21 +412,40 @@ The parser itself only keeps the outline useful while the user types; it does no
 - `static_assert(` is `support.function.builtin.nirqoba`.
 - Standard receivers `math3d`, `text_map`, `random` and `terminal` join the qualified-call receiver list. Chained standard-library type calls are matched only for the known types `random.Rng`, `terminal.Terminal` and `terminal.KeyEvent`: the module is `support.class.builtin.nirqoba`, the type is `support.type.builtin.nirqoba` and the method is `support.function.builtin.nirqoba`. Unknown receivers such as a local `widget.Terminal.new()` are deliberately not matched.
 
-The snippet set grew from 26 to 38 prefixes: `closurefn`, `closure`, `genericfn`, `comptime`, `register`, `ownedptr`, `borrowptr`, `reprc`, `channel`, `propagate`, `try` and `impldrop`. All snippet bodies are checked for balanced delimiters and valid tokenization, and expansion through the real editor snippet engine is covered by the Extension Host suite. `trait` remains reserved and is not offered. The grammar and snippets are unchanged in 0.8.0 and 0.9.0.
+The snippet set grew from 26 to 38 prefixes: `closurefn`, `closure`, `genericfn`, `comptime`, `register`, `ownedptr`, `borrowptr`, `reprc`, `channel`, `propagate`, `try` and `impldrop`. All snippet bodies are checked for balanced delimiters and valid tokenization, and expansion through the real editor snippet engine is covered by the Extension Host suite. `trait` remains reserved and is not offered. The snippet set is unchanged in 0.8.0 through 0.10.0.
+
+In 0.10.0 the grammar gives keyword groups distinct theme-aware scopes without changing comment, string or literal precedence:
+
+- operational keywords use `keyword.control.*` (`keyword.control.nirqoba` for `if`/`else`/`while`/`do`/`for`/`in`/`break`/`continue`/`return`/`switch`/`case`/`default`/`match`/`defer`/`goto`, `keyword.control.flow.nirqoba`, `keyword.control.exception.nirqoba`, `keyword.control.async.nirqoba`, `keyword.control.module.nirqoba` and `keyword.control.import.nirqoba`);
+- access modifiers (`public`, `private`, `protected`) use `entity.name.type.visibility.nirqoba`;
+- binding keywords (`let`, `const`, `var`) use `variable.other.binding.nirqoba`;
+- ownership and pointer keywords (`owned`, `borrow`, `shared`, `out`, `manual`, `managed`, `ptr`, `mut` in ownership positions) use `variable.other.ownership.nirqoba`;
+- `static`, `register`, `comptime`, `readonly`, `extern`, calling-convention keywords and `resource` remain `storage.modifier.*`.
+
+`package.json` contributes no palette or token-color overrides, so each external theme decides the actual colors. Eight synthetic theme fixtures under `test/fixtures/themes/` and `test/themeScopes.test.js` verify that real theme-like token color rules give these groups distinct colors (13 of 13 surveyed colors distinct across the fixture set); a single-hue theme can still render them identically by its own choice. The manifest also declares `icons/nirqoba-file.png` (32x32 PNG, 2,684 bytes) as the `nirqoba` language file icon. `test/textHygiene.test.js` scans source, resources and documentation for em/en dashes and mojibake; 0.10.0 removed the remaining em dashes and uses plain ASCII separators in hover Markdown and docs.
 
 ## Fixtures, test discovery and Extension Host
 
-`test/fixtures/` holds 47 `.nrqba` programs: the 7 original base fixtures, 9 expanded valid fixtures (`closures`, `comments_literals`, `generics`, `large_generated` at 1,627 lines, `nested_declarations`, `ownership_managed`, `precision_valid`, `realistic_app`, `stdlib_usage`) and 31 malformed fixtures (the original 10 one-per-code files, 20 added in 0.8.0 for the new diagnostic rules, and `unterminated_block_comment` for `NRQ1018`). `precision_valid` covers `fn(...)` function types inside generic lists, member names matching qualifier keywords and balanced block comments. `test/fixtures.test.js` verifies zero diagnostics and clean indexing on valid fixtures, expected diagnostic codes and severities on every malformed fixture, and targeted TextMate scopes for contexts including comments, literals, ownership, generics and standard-library calls.
+`test/fixtures/` holds 52 `.nrqba` programs, preserving all 47 pre-0.10.0 fixtures and adding 5 editor fixtures:
+
+- The 47 earlier fixtures are the 7 original base fixtures, 9 expanded valid fixtures (`closures`, `comments_literals`, `generics`, `large_generated` at 1,627 lines, `nested_declarations`, `ownership_managed`, `precision_valid`, `realistic_app`, `stdlib_usage`) and 31 malformed fixtures (the original 10 one-per-code files, 20 added in 0.8.0 for the new diagnostic rules, and `unterminated_block_comment` for `NRQ1018`). `precision_valid` covers `fn(...)` function types inside generic lists, member names matching qualifier keywords and balanced block comments. `test/fixtures.test.js` verifies zero diagnostics and clean indexing on valid fixtures, expected diagnostic codes and severities on every malformed fixture, and targeted TextMate scopes for contexts including comments, literals, ownership, generics and standard-library calls. These 47 fixtures and the four differential snapshots are unchanged in 0.10.0.
+- The 5 editor fixtures under `test/fixtures/editor/` are `editor_showcase.nrqba` (declarations, nested scopes, locals, generics, `self.` access and built-ins for the editor providers), `editor_formatting.nrqba` with its expected output `editor_formatting.expected.nrqba`, `editor_incomplete.nrqba` (usable with a missing terminator) and `editor_malformed.nrqba` (malformed input for safety checks). `test/editorFixtures.test.js` verifies every editor fixture across diagnostics, structure, formatting, semantic tokens, signature help, folding, selection and completion/hover/definition safety; that the showcase drives verified signatures, folding and semantic declarations; that the incomplete and malformed fixtures keep every provider safe while reporting their verified diagnostics; and that the formatting fixture matches its snapshot and the snapshot is stable under repeated formatting.
+
+`test/fixtures/themes/` holds 8 synthetic external-theme-like JSON fixtures (`builtin-dark-like`, `builtin-light-like`, `github-light-like`, `monokai-like`, `night-owl-like`, `nord-like`, `one-dark-like`, `tokyo-night-like`) plus a README. `test/themeScopes.test.js` covers built-in and external theme families, checks the sample keywords carry the expected grammar scopes before theme resolution, verifies access, operational and binding keywords resolve to distinct theme-provided colors and that legacy storage scopes would collapse the distinctions, checks each fixture keeps a harmonic palette across code categories, and confirms the extension contributes no hardcoded palette overrides. These JSON files are small synthetic test inputs, not real theme files and not shipped palettes.
+
+`test/textHygiene.test.js` scans extension source, resources, fixtures and documentation for em/en dashes and mojibake, and checks hover Markdown separators are plain ASCII.
 
 `scripts/run-unit-tests.js` discovers every `test/*.test.js` file automatically (excluding Extension Host integration files) and runs them with `node --test`, propagating a nonzero exit code on failures. `npm test` and `npm run test:unit` both use this runner; standalone benchmark scripts remain separate.
 
-The real VS Code suite lives in `test/extensionHost/`: `runTest.js` starts `@vscode/test-electron` against an installed VS Code when `VSCODE_EXECUTABLE_PATH` is set (otherwise a downloaded stable build) with a temporary workspace, and `suite/index.js` runs fifteen sequential tests: activation/language registration, completion, hover, definition/references/rename, document symbols, snippet insertion through `editor.action.insertSnippet`, diagnostics open/edit/close lifecycle, non-Nirqoba isolation, cache reuse/refresh/close cleanup, live diagnostic setting changes refreshing open documents, disabled diagnostics staying cleared across multiple isolated documents, providers/navigation continuing to work while diagnostics are disabled, quick-fix code actions applying edits and immediately refreshing diagnostics across multiple documents, unsupported diagnostics being skipped while live settings are followed, and missing-parameter/signature-only-trait quick fixes applying cleanly. Quick-fix tests query `vscode.executeCodeActionProvider` with the `quickfix` kind and select actions carrying workspace edits, so VS Code's built-in non-quickfix and Copilot chat actions do not affect assertions. Documents are created as untitled in-memory editors so close events are deterministic; no compiler or network service is involved. `.github/workflows/ci.yml` runs this suite under `xvfb` on Linux.
+The real VS Code suite lives in `test/extensionHost/`: `runTest.js` starts `@vscode/test-electron` against an installed VS Code when `VSCODE_EXECUTABLE_PATH` is set (otherwise a downloaded stable build) with a temporary workspace, and `suite/index.js` runs 26 sequential tests. The 15 pre-0.10.0 tests remain: activation/language registration, completion, hover, definition/references/rename, document symbols, snippet insertion through `editor.action.insertSnippet`, diagnostics open/edit/close lifecycle, non-Nirqoba isolation, cache reuse/refresh/close cleanup, live diagnostic setting changes refreshing open documents, disabled diagnostics staying cleared across multiple isolated documents, providers/navigation continuing to work while diagnostics are disabled, quick-fix code actions applying edits and immediately refreshing diagnostics across multiple documents, unsupported diagnostics being skipped while live settings are followed, and missing-parameter/signature-only-trait quick fixes applying cleanly. The 11 added tests cover the theme-safe manifest contributions and `.nrqba` file icon, semantic token legend/data, live semantic setting toggling without diagnostics, document formatting against the fixture snapshot and live indentation settings, range formatting editing only requested lines, on-type formatting reacting only to braces and newlines, verified signature help and silence for unknown receivers, folding of declarations/comments/import groups, nested selection chains, scope-aware completion without cached diagnostics, and local hover/definition in the real editor. Quick-fix tests query `vscode.executeCodeActionProvider` with the `quickfix` kind and select actions carrying workspace edits, so VS Code's built-in non-quickfix and Copilot chat actions do not affect assertions. `NIRQOBA_EH_FILTER` optionally limits a run to tests whose name contains the supplied substring.
+
+Documents are created as untitled in-memory editors so close events are deterministic; no compiler or network service is involved. The suite passed 26/26 locally on Windows against VS Code 1.85.0 (an isolated downloaded build at the declared minimum) and VS Code 1.146.0 (installed current stable). On the 1.146.0 host, closing a document tab leaves the document in `workspace.textDocuments` and does not fire `onDidCloseTextDocument`; the `closeDocument` helper therefore waits for tabs to disappear for every document and waits for removal from `workspace.textDocuments` only for untitled documents, which does close normally. Cache-clearing assertions use untitled documents and explicit close events. `.github/workflows/ci.yml` runs this suite under `xvfb` on Linux; Linux and macOS were not executed locally in this environment.
 
 ## Testing and performance
 
-The unit suite covers tokenizer offsets, masking, hierarchy, exact ranges, multiline declarations, generics, nested declarations, comments and strings, malformed input, deep nesting, large files, completion contexts, `self.` and local-type completion, hover content, definition for every declaration family, references before and after declarations, shadowing, duplicates, qualified names, rename safety, diagnostic ranges, delimiter recovery, duplicate scopes, unresolved-reference quietness, diagnostic options and per-option caching, setting-driven refresh, disabled behavior, multi-document isolation, quick-fix exact edits and edge cases, cached diagnostic facts and visibility reuse, the expanded fixture corpus, grammar scopes for 0.7.0 constructs, snippets, release metadata, manifest defaults, differential snapshots and offline boundaries.
+The unit suite covers tokenizer offsets, masking, hierarchy, exact ranges, multiline declarations, generics, nested declarations, comments and strings, malformed input, deep nesting, large files, completion contexts, `self.` and local-type completion, hover content, definition for every declaration family, references before and after declarations, shadowing, duplicates, qualified names, rename safety, diagnostic ranges, delimiter recovery, duplicate scopes, unresolved-reference quietness, diagnostic options and per-option caching, setting-driven refresh, disabled behavior, multi-document isolation, quick-fix exact edits and edge cases, cached diagnostic facts and visibility reuse, the expanded fixture corpus, grammar scopes, snippets, release metadata, manifest defaults, differential snapshots and offline boundaries. The 0.10.0 additions cover the shared structure layer (headers, parameters, generics, modifiers, signatures, brace depths, local and generic name resolution, call detection at argument, comma, empty-call, nested-call and incomplete-call boundaries, statement bounds and malformed input), semantic token legend, classification, encoding, caching and malformed input, formatter options, fixture snapshot, literal/comment/generic/shift/unary preservation, CRLF, range isolation, on-type edits and unsafe-document bailout, signature help for document functions, `self.` and type-qualified methods, documented built-ins, shadowing, ambiguity, unknown and non-call positions, folding ranges, selection ranges, the editor fixture corpus, synthetic theme scope distinctions, text hygiene, and 35 extension unit tests using a strict VS Code API double for provider registration, settings readers, editor providers and lifecycle. The five scope-aware completion tests live in `test/languageServiceScopes.test.js`, while the original `test/languageService.test.js` suite is preserved unmodified.
 
-The 0.9.5 unit suite has **234 passing tests across 17 test files**. All 228 v0.9.0 tests (which include all 199 v0.8.0 and 173 v0.7.0 tests) remain and none were weakened or skipped. The six added stabilization tests cover CRLF escaped string continuations with exact token positions, nested generic arguments in `NRQ2003` type-alias termination, mismatch-safe bracket recovery without cross-type pairing, 4,000-level nested struct parsing and indexing with exact scope lookup, and 2,000-level document-symbol conversion. `test/offline.test.js` audits every runtime file including `src/diagnosticDeclarations.js`, `src/quickFixes.js` and the runtime boundary; the new benchmark script is development-only and excluded from the VSIX.
+The 0.10.0 unit suite has **305 passing tests across 27 test files**. All **234** tests from 0.9.5 remain and pass unmodified (including all earlier v0.9.0, v0.8.0 and v0.7.0 tests); none were weakened or skipped. The 71 added tests are 59 tests across 10 new test files (`structure` 9, `semanticTokens` 7, `formatter` 11, `signatureHelp` 5, `foldingRanges` 5, `selectionRanges` 4, `editorFixtures` 5, `themeScopes` 6, `textHygiene` 2 and `languageServiceScopes` 5) plus 12 additions to existing files (`extension.test.js` 25 to 35, `manifest.test.js` 7 to 8 and `scopes.test.js` 24 to 25). `test/offline.test.js` audits every runtime file including `src/diagnosticDeclarations.js`, `src/quickFixes.js`, `src/structure.js`, `src/semanticTokens.js`, `src/formatter.js`, `src/signatureHelp.js`, `src/foldingRanges.js`, `src/selectionRanges.js` and the runtime boundary; the editor and earlier benchmark scripts are development-only and excluded from the VSIX. All four differential snapshots (`v0.5.0`, `v0.7.0`, `v0.8.0` and `v0.9.0`) remain unchanged and checked.
 
 The 0.9.0 precision, quick-fix and performance tests remain: `NRQ1018` block-comment boundaries and CRLF ranges, precision fixes for function types/member names/visibility-prefixed impl generics, every quick-fix relationship and its exact resulting text, overlapping diagnostics, adjacent edits, nested scopes, multiline declarations, comments/strings, line-start/CRLF offset mapping, convergence, large diagnostic-heavy documents, range and live-setting filtering in the adapter, cached token-fact/visibility-context reuse, the fixture corpus, the v0.9.0 differential snapshot, and the expanded Extension Host checks.
 
@@ -315,6 +454,8 @@ The 0.9.0 precision, quick-fix and performance tests remain: `NRQ1018` block-com
 Measurements were taken on Windows 10.0.26300 x64 (12 logical CPUs, 12th Gen Intel Core i5-1235U, 16 GB RAM) with Node v24.22.1 (V8 13.6.233.17-node.58) and npm 11.19.1. For the 0.9.0 comparison, `scripts/diagnostics-benchmark.js` and `scripts/cache-benchmark.js` were run sequentially on the working tree and on a clean checkout of annotated tag `v0.8.0` (`4ed89ff`) on the same machine in one session. Each diagnostics number is an average over iterations after two warm-up runs; cache-benchmark numbers are medians of three rounds. The machine was shared, so single-run values are indicative rather than portable guarantees. No fastest run was selected. Generated workloads are small (181 lines), medium (3,601 lines), large (18,001 lines), deep (`((((...))))`, 4 lines), malformed (201 lines), declaration-heavy (1,002 lines) and new-rules (785 lines, 725 diagnostics), plus v0.9.0 adversarial cases: generics (842 lines), visibility (4,252 lines), malformed (1,122 lines, 1,441 diagnostics) and quick-fix (722 lines, 641 diagnostics / 640 fixes). Parse includes tokenization; index includes parsing. Diagnostic passes run on one prebuilt index.
 
 For the 0.9.5 comparison, `scripts/performance-benchmark.js`, `scripts/diagnostics-benchmark.js`, `scripts/cache-benchmark.js`, `scripts/navigation-benchmark.js`, `scripts/benchmark.js` and the new `scripts/stabilization-benchmark.js` (run with `node --expose-gc`) were executed sequentially on the working tree and on a clean detached worktree of tag `v0.9.0` (`00d3309`) in one session. Cache and stabilization were repeated to distinguish noise; a dedicated seven-sample probe of the 1,801-line cache workload measured full analysis at 2.58 ms (v0.9.0) versus 2.61 ms (v0.9.5). The stabilization script measures first-use/cold analysis separately from cached requests, uses fresh Node child processes for activation, versioned fake documents for edits, and forced GC (`global.gc`) before/after open-close and edit batches for retained-heap deltas. Timings are single-machine indications, not release guarantees.
+
+For the 0.10.0 comparison, `scripts/editor-benchmark.js` (`npm run bench:editor`, run with `node --expose-gc`) was run sequentially on the working tree and on a clean detached worktree of annotated tag `v0.9.5` in one session, using `NIRQOBA_BENCH_ROOT` for the baseline source root and writing JSON with `NIRQOBA_BENCH_JSON_PATH`. Both runs used Node v24.22.1 on win32 x64, `NIRQOBA_BENCH_ROUNDS` at its default of 5, and report medians of 5 round averages unless noted. The synthetic workloads are small (8 units, 178 lines, 3,946 bytes) and large (300 units, 6,310 lines, 144,116 bytes). Shared metrics run on both versions: `collectSymbols` parse, index build, cached completion, definition, references and hover. The v0.10.0 editor metrics run on a fresh prebuilt index with cold index build, first request and repeated request separated, plus signature help at four typing positions, folding, selection at four positions, and formatting of a stripped-indent copy of each workload. Repeated warm batches use 5 consecutive batches on the small document after 5 warm-ups: semantic tokens 100 iterations per batch, format 20, signature 100, folding 100 and selection 100; the combined number is the sum of per-request medians. Rapid edits apply 30 versioned edits (3 warm-up edits excluded) to the large document, measuring shared analysis plus default diagnostics (`getDocumentAnalysis` and `getDocumentDiagnostics`) for both versions and analysis plus semantic encoding, folding, signature help and selection for v0.10.0. Config changes request 6 non-default diagnostic option sets on one stable large cached document twice (uncached then cached) over 5 rounds and check index identity; `semanticRefreshMs` is the first semantic token request on a diagnostics-warmed large index in round 0, simulating re-enabling the setting. Lifecycle invalidates and reanalyzes a small document 20 times, then opens 120 ephemeral small documents (computing semantic tokens and folding ranges for each), checks cache presence while open and after close, and with `--expose-gc` records `heapUsed` after forced GC before open, while open and after close. No fastest run was selected; the machine was shared, so values are indicative and not portable guarantees.
 
 ### Stabilization: v0.9.0 versus v0.9.5
 
@@ -338,6 +479,54 @@ For the 0.9.5 comparison, `scripts/performance-benchmark.js`, `scripts/diagnosti
 | Cold activation, fresh Node process (median of 5) | 1.64 ms | 2.07 ms | Minimal VS Code API double; within small absolute range |
 
 The stabilization benchmark preserves the failing baseline behavior explicitly: v0.9.0's `parseDocument` recursed through symbol sorting for 12,000 nested declarations and its index record/taint walks overflowed at 5,000, whereas v0.9.5 uses iterative walks, matched-brace member skipping and a lazy heap for scope segments. The four long-malformed cases remain linear in token count. Repeated open/close and edit batches show no unbounded cache retention after GC; heap deltas are dominated by GC/JIT noise at this scale. No regression was judged actionable after repeat runs; the only repeatable improvement is binary-search declaration-end lookup in symbol/visibility diagnostics, and the only correctness-critical change is elimination of stack overflows and cross-type bracket pairing.
+
+### Editor experience: v0.9.5 versus v0.10.0
+
+Shared operations, edit/config refresh and lifecycle, with v0.9.5 and v0.10.0 measured in the same session:
+
+| Metric | v0.9.5 | v0.10.0 |
+| --- | ---: | ---: |
+| Parse small / large (`collectSymbols`) | 0.09 / 4.08 ms | 0.13 / 4.76 ms |
+| Index build small / large | 0.23 / 8.59 ms | 0.32 / 8.25 ms |
+| Cached completion small / large (68 entries captured) | 0.01 / 0.14 ms | 0.01 / 0.19 ms |
+| Definition / references / hover on large index | 0.0003 / 0.0006 / 0.0003 ms | 0.0002 / 0.0006 / 0.0003 ms |
+| Rapid edits, large, shared path median / average (30 edits) | 9.72 / 11.39 ms | 9.66 / 11.13 ms |
+| Rapid edits, large, analysis plus editor providers median / average (30 edits) | not applicable | 20.24 / 22.20 ms |
+| Uncached / cached diagnostic option sets on large index | 0.30 / 0.002 ms | 0.32 / 0.002 ms |
+| Invalidate and reanalyze small document (median of 20 cycles) | 0.145 ms | 0.231 ms |
+| Open/analyze/close 120 documents: cached while open / after close | 120 / 0 | 120 / 0 |
+| Semantic tokens and folding ranges computed across the 120 open documents | 0 / 0 | 33,840 / 3,120 |
+| Retained heap delta after forced GC across the 120 documents | +0.01 MB | +0.01 MB |
+
+The shared path is effectively unchanged within run-to-run noise; the small-workload differences are sub-millisecond absolute values. The v0.10.0-only rapid-edit path adds semantic token encoding, folding, signature help and selection to the analysis and is not comparable to the shared column. Config refresh reuses the cached index in both versions (`indexReused` true). Switching semantic highlighting back on against the diagnostics-warmed large index returned the first token request in 9.80 ms, with the index and structure already cached. Absolute heap baselines are higher in v0.10.0 because the editor modules are loaded (before 37.73 MB, open 63.45 MB, after 37.74 MB in v0.9.5 versus before 78.34 MB, open 114.81 MB, after 78.35 MB in v0.10.0), while the retained delta after close is 10,416 bytes versus 8,656 bytes; the delta is the meaningful indicator at this scale.
+
+The v0.10.0 editor providers on a fresh prebuilt index (0.9.5 has no comparable modules):
+
+| Operation | Small (178 lines) | Large (6,310 lines) |
+| --- | --- | --- |
+| Semantic tokens: cold index / first request / repeated request | 0.17 / 0.20 / 0.01 ms, 282 tokens | 7.60 / 11.51 / 0.27 ms, 10,210 tokens |
+| Signature help: cold index / first request / repeated request | 0.17 / 0.05 / 0.0018 ms, `arg 1` | warm 0.0004 ms |
+| Signature help while typing: 4 positions / per request | 0.0013 ms per position, 0.0050 ms per request | not measured |
+| Folding ranges: cold index / first request / repeated request | 0.24 / 0.14 / 0.001 ms, 26 ranges | 7.80 / 2.92 / 0.013 ms, 902 ranges |
+| Selection ranges: cold index / first request / repeated request (4 positions) | 0.16 / 0.055 / 0.055 ms; 0.014 ms per position; chain length 6 | warm 2.01 ms per request; 0.503 ms per position |
+| Format document (stripped-indent copy) | 0.16 ms, changed | 5.37 ms, changed |
+| Format range (12 lines) | not measured | 4.13 ms |
+| On-type format (nested closing brace) | 0.112 ms, 1 edit | not measured |
+
+First requests include computing and caching the result on the index; repeated requests read the cache and re-encode or re-map it. Selection ranges are the exception and are recomputed on every request, which explains the larger warm cost per position on the large file. Formatting tokenizes the whole document on each call; range formatting analyzes the whole large document but edits only the selected 12 lines. The semantic first-request cost on the large file is dominated by index construction (7.60 ms of 11.51 ms); repeated semantic requests take 0.27 ms.
+
+Repeated warm batches on the small prebuilt document (per-request medians across 5 consecutive batches after 5 warm-ups; the first and last batch values are shown for drift):
+
+| Provider | Batch size | First batch | Last batch | Median per request |
+| --- | ---: | ---: | ---: | ---: |
+| Semantic tokens (compute plus encode) | 100 | 0.010 ms | 0.006 ms | 0.0059 ms |
+| Format document | 20 | 0.141 ms | 0.137 ms | 0.1370 ms |
+| Signature help | 100 | 0.0013 ms | 0.0011 ms | 0.0011 ms |
+| Folding ranges | 100 | 0.0009 ms | 0.0009 ms | 0.0007 ms |
+| Selection ranges | 100 | 0.032 ms | 0.012 ms | 0.0133 ms |
+| Combined per-request hot path (sum of medians) | | | | 0.1579 ms |
+
+The first selection batch is slower before the chain settles; semantic, signature and folding requests do not drift across batches on an unchanged index.
 
 ### Diagnostics: v0.8.0 versus v0.9.0
 
@@ -452,20 +641,23 @@ The v0.6.0 paired optimization (v0.5.0 baseline versus v0.6.0 on paired five-rou
 
 ## Known limits
 
-- Document-scoped only: no cross-file or workspace index, import resolution or compiler symbol table.
-- Syntax only: no type checking, overload resolution, borrow/lifetime validation or expression evaluation.
-- Arbitrary receiver types are not inferred. Fields resolve through `self.` or a resolved struct-literal type.
-- Modules and impl blocks are not renameable. Interface and target type names inside an impl header do resolve.
-- Duplicate declarations in one scope are ambiguous and produce no navigation or rename result.
-- `self.` members and local type suggestions come from the current document only.
-- Standard-library member lists contain only APIs verified from the bundled language reference.
+- Document-scoped only: no cross-file or workspace index, import resolution or compiler symbol table. Completion, hover, definition, references, rename, semantic tokens, signature help, folding and selection work inside one open document. Import-alias member calls are left to TextMate rather than classified semantically.
+- Syntax only: no type checking, overload resolution, borrow/lifetime validation, receiver/type inference or expression evaluation. A local variable receiver such as `item.current(` gets no completion or signature. Fields resolve through `self.` or a resolved struct-literal type.
+- Modules and inherent `impl Box {` blocks are not renameable, and inherent impl blocks are not indexed as impl scopes: their members are not resolved through `self.` and duplicate inherent methods are not signature-resolved. For a trait-style `impl`, members resolve through the indexed impl target where the index records it. Interface and target type names inside an impl header do resolve.
+- Duplicate declarations in one scope are ambiguous and produce no navigation, rename or signature result.
+- `self.` members, local type suggestions and local-type receiver members come from the current document only. Standard-library member lists contain only APIs verified from the bundled language reference. A receiver that is neither a bundled nor a local type yields no members.
+- Completion is scope-aware but not type-aware. Local bindings come from lexical `let`/`var`/`const` scopes; a bundled label wins a duplicate-label collision; ordinary local-variable receivers get no member menu.
+- Signature help is structural and conservative: one signature with no overload sets, exact declared parameter labels, and no invented types or documentation. Unresolved, shadowed, duplicate or ambiguous callees, local-variable receivers and undocumented built-ins (including `input`) return no signature.
+- Semantic tokens are derived from parser records, scope-resolved locals, parameters, generics and bundled verified data; anything the parser cannot establish is left to TextMate. Keyword and modifier keyword tokens are intentionally not semantic token types. A theme that maps all token types and modifiers to one colour cannot show the distinctions.
+- The formatter is line-based and conservative: indentation and inter-token spacing only. It does not wrap, split or join lines, change strings, character literals or comments, add or remove commas or semicolons, guess semicolon placement, or rewrite malformed syntax. Documents with unterminated literals/comments or unbalanced delimiters are returned untouched by document, range and on-type entry points. Range formatting still tokenizes and depth-analyses the whole document and only isolates the edits. On-type formatting reacts only to `}` and newline, not `;`.
+- Folding: an unclosed block comment that spans lines still folds to its consumed end, and malformed braces follow the parser's recovery. Selection ranges are recomputed per request (about 0.5 ms per position on the 6,310-line benchmark document); semantic tokens and folding ranges are cached on the index.
+- Highlighting depends on the active theme: the extension ships no hardcoded palette overrides, so an external theme decides whether the keyword groups are distinguishable. The `.nrqba` file icon is a manifest language icon and is shown only when the active file icon theme respects language icons; its explorer display was not visually verified in this environment.
 - Unusual whitespace or non-documented syntax may produce an incomplete outline, an unresolved reference or no diagnostic.
 - Diagnostics are local and syntactic only: the 30 rules cover structural, declaration and self placement checks. Type, ownership-move, borrow validity, overload, conformance, control-flow and other compiler diagnostics are not reproduced, and extension `NRQxxxx` codes are independent of compiler numbering.
-- Diagnostic settings are five boolean toggles; individual rules, severities and messages are not configurable.
+- Diagnostic settings are five boolean toggles; individual rules, severities and messages are not configurable. Editor settings are semantic highlighting on/off, indentation width and tabs versus spaces; formatting is not configurable beyond those two indentation options.
 - Quick fixes exist only for the seven documented diagnostic/fix relationships (`NRQ1007`, `NRQ1008`, `NRQ1009`, `NRQ1012`, `NRQ1014`, `NRQ1017` and `NRQ2014`); unsupported diagnostics show no code action and ambiguous cases are skipped rather than guessed.
 - Missing-semicolon checks and `register` binding restrictions (`&` and capture by escaping closures) are not implemented because the offline parser has no reliable statement/binding model for them. No diagnostic or auto-fix is guessed for these.
 - Unknown identifiers, imported symbols and arbitrary receiver members are intentionally not reported as unresolved.
-- Formatting remains outside this extension by design.
-- Performance limits remain: analysis is synchronous and single-threaded, tokenization and parsing rewrite the whole document, and an edit invalidates the document cache so the next operation re-indexes the full document. There is no incremental parsing.
-- Large-document costs are now dominated by index construction (27.52 ms of the 33.87 ms large full pass in the 0.9.0 run); the optimized diagnostic passes account for the remainder. Setting changes reuse the index and cost one diagnostic pass per uncached option combination (0.844 ms mean on the large file in 0.9.0).
+- Performance limits remain: analysis is synchronous and single-threaded, tokenization and parsing rewrite the whole document, and an edit invalidates the document cache so the next operation re-indexes the full document. There is no incremental parsing. Selection ranges and formatting recompute per request; semantic tokens and folding ranges are cached on the index; structure is built lazily once per index.
+- Large-document editor costs in the 0.10.0 run are dominated by index construction (7.60 ms of the 11.51 ms first semantic request, 7.80 ms of the 2.92 ms first folding request on the 6,310-line file), with selection at 0.503 ms per position and whole-document formatting at 5.37 ms. Setting changes reuse the index and cost one diagnostic pass per uncached option combination. The earlier 0.9.0 run recorded 27.52 ms of the 33.87 ms large full diagnostic pass in index construction.
 - Timings are local shared-machine measurements and vary under background load; they are not portable performance guarantees.
