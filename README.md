@@ -1,6 +1,6 @@
 # Nirqoba for VS Code
 
-Offline language support for **Nirqoba**, a general-purpose programming language. The extension gives `.nrqba` files syntax highlighting, comment and bracket behaviour, smart indentation, folding, snippets, an outline, document navigation, safe local rename, context-aware completion, bundled hover help and trustworthy, configurable local diagnostics.
+Offline language support for **Nirqoba**, a general-purpose programming language. The extension gives `.nrqba` files syntax highlighting, comment and bracket behaviour, smart indentation, folding, snippets, an outline, document navigation, safe local rename, context-aware completion, bundled hover help, trustworthy configurable local diagnostics and safe local quick fixes.
 
 ## Fully offline
 
@@ -74,7 +74,8 @@ These features run locally and do not need a server, compiler, network connectio
 - **Rename Symbol:** rename a locally identifiable declaration and its verified references in the current document. The new name must be a valid Nirqoba identifier and must not be a reserved name. Rename refuses ambiguous declarations, unresolved occurrences, conflicts and names that a local binding would shadow.
 - **Context-aware completion:** 151 entries (62 keywords, 60 types and 29 built-ins), 27 standard modules and 126 verified qualified member APIs across 20 receivers, filtered by the syntax at the cursor. Type positions also offer local types, and `import` offers modules already imported by the document. Examples: modules after `import`, types after `let`/`var`/`as`/`->` and inside generic argument lists, and module APIs after `memory.`, `list.`, `task.`, `math3d.`, `text_map.`, `random.`, `terminal.` and other known receivers. Qualified receiver types such as `Rng`, `Terminal` and `KeyEvent` expose their verified methods. `self.` lists fields and methods of the enclosing class, struct, interface or impl block.
 - **Hover help:** bundled documentation with the name, category, description, signature, a short Nirqoba example and usage notes where the language reference provides them. Qualified names such as `memory.allocate`, `math3d.mat4_identity` and `terminal.Terminal.new` resolve to the matching member entry.
-- **Local diagnostics:** 29 reliable structural, declaration and scope rules appear in the Problems panel and as squiggles while you edit. Diagnostics refresh on open, change and save, refresh immediately when their settings change, and clear when the document closes. Categories and informational findings can be toggled in VS Code settings (see [Diagnostic settings](#diagnostic-settings)). They use only the local parser and symbol index; no compiler is run.
+- **Local diagnostics:** 30 reliable structural, declaration and scope rules appear in the Problems panel and as squiggles while you edit. Diagnostics refresh on open, change and save, refresh immediately when their settings change, and clear when the document closes. Categories and informational findings can be toggled in VS Code settings (see [Diagnostic settings](#diagnostic-settings)). They use only the local parser and symbol index; no compiler is run.
+- **Safe local quick fixes:** the lightbulb / Code Actions menu offers deterministic, minimal edits for a small set of structural diagnostics when the parser proves the correction (see [Quick fixes](#quick-fixes)). Unsupported or ambiguous diagnostics are left untouched.
 
 The local parser tokenizes comments, strings and character literals so braces and declaration-like words inside them cannot change the outline. It matches braces and brackets, then reads declarations from tokens rather than line patterns. A local symbol index adds declaration identity, parent scope, qualified names and verified reference ranges. A separate diagnostic engine runs over a prebuilt index.
 
@@ -107,6 +108,7 @@ Diagnostics are intentionally conservative. A problem is reported only when the 
 | `NRQ1015` | Error | `mut` is not immediately preceded by `borrow`. |
 | `NRQ1016` | Error | `borrow` is not followed by `ptr` or `array_view<...>` (optionally with `mut` and a source lifetime label before `array_view`). |
 | `NRQ1017` | Error | Two ownership qualifiers (`owned`, `shared`, `managed`, `manual`, `borrow`) appear adjacent in one type prefix, optionally with `ptr` between them. The second qualifier is marked and the first is shown as related information. |
+| `NRQ1018` | Error | A block comment starts with `/*` but reaches the end of the document without a closing `*/`. The comment token range is marked. Block comments do not nest; `/**/` is valid and `/*/` is unterminated. |
 | `NRQ2001` | Error | Two or more navigable declarations have the same name in the same parent scope. The later declaration is marked and the first is shown as related information. Duplicate top-level `module` declarations are reported as `NRQ2019` instead. |
 | `NRQ2002` | Error | An `impl` header with a body is missing its interface, `for` keyword or target type. |
 | `NRQ2003` | Error | A finished `type` alias ends with `;` but has no `=`. |
@@ -124,14 +126,30 @@ Codes are grouped by settings category: `NRQ1xxx` are structural rules, `NRQ2xxx
 
 Diagnostics ignore comments and literal contents. Nested `()`, `[]` and `{}` are matched with a stack. Malformed declarations suppress their downstream unclosed-body symptom, a duplicate top-level `module` is reported only as `NRQ2019` rather than also as `NRQ2001`, and duplicate diagnostics for the same issue are removed. A parse or index is never repeated merely to run another pass, and changing a diagnostic setting never re-parses or re-indexes the document.
 
+### Quick fixes
+
+Quick fixes are offered through VS Code's Code Actions (lightbulb) menu only for diagnostics the local parser can correct without guessing. Each fix is deterministic, preserves surrounding formatting and carries only the minimal edit required:
+
+| Diagnostic | Quick fix |
+| --- | --- |
+| `NRQ1007` (reserved `trait`) | Replace `trait` with `interface`, only when the body contains method signatures only (no fields, bodies or other members). |
+| `NRQ1008` (conflicting visibility) | Remove the later conflicting visibility modifier and one adjacent space or tab. |
+| `NRQ1009` (duplicate visibility) | Remove the repeated visibility modifier and one adjacent space or tab. |
+| `NRQ1012` (malformed parameter list) | Remove an unexpected comma, or insert `()` after the function or method name (including closed generics) when the parameter list is missing. |
+| `NRQ1014` (`register` placement) | Swap directly adjacent `var`/`let` and `register`, preserving the separating space or tab. |
+| `NRQ1017` (conflicting ownership) | Remove the later conflicting ownership qualifier and one adjacent space or tab. |
+| `NRQ2014` (visibility misuse) | Remove the misplaced visibility modifier and one adjacent space or tab. |
+
+Quick fixes skip diagnostics they cannot prove, including unsupported rules, ambiguous ownership/parameter cases, `trait` bodies that are not signature-only, and anything inside comments or strings. Actions follow live diagnostic settings and refresh immediately after edits or after applying a fix. No auto-fix is advertised for a rule that is not listed above.
+
 ### Diagnostic settings
 
-Diagnostics can be configured in VS Code settings under **Nirqoba › Diagnostics**. Every setting is a boolean scoped to the resource and defaults to `true`, so the default configuration reports the same 29 diagnostics as before. Changing any of them refreshes open Nirqoba documents immediately, without reloading VS Code.
+Diagnostics can be configured in VS Code settings under **Nirqoba › Diagnostics**. Every setting is a boolean scoped to the resource and defaults to `true`, so the default configuration reports all 30 diagnostics. Changing any of them refreshes open Nirqoba documents immediately, without reloading VS Code.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
 | `nirqoba.diagnostics.enabled` | `true` | Master switch. When `false`, all diagnostics are cleared from the Problems panel for the document; the document is not parsed or re-indexed for diagnostics. |
-| `nirqoba.diagnostics.structural` | `true` | Enables the structural rules `NRQ1001`–`NRQ1017` (delimiters, literals, malformed declarations, visibility modifiers, generics, signatures, `register`, `mut`, `borrow` and ownership combinations). |
+| `nirqoba.diagnostics.structural` | `true` | Enables the structural rules `NRQ1001`–`NRQ1018` (delimiters, literals, malformed declarations, visibility modifiers, generics, signatures, `register`, `mut`, `borrow`, ownership combinations and unterminated block comments). |
 | `nirqoba.diagnostics.declaration` | `true` | Enables the declaration rules `NRQ2001`–`NRQ2003` and `NRQ2014`–`NRQ2021` (duplicates, `impl` and type aliases, visibility misuse, method bodies, module/import placement and `main` signatures). |
 | `nirqoba.diagnostics.reference` | `true` | Enables the local reference rule `NRQ3001` (`self` outside a method). |
 | `nirqoba.diagnostics.showInformation` | `true` | Shows or hides informational diagnostics (`NRQ1009`, duplicate visibility modifiers). Warnings such as `NRQ2020` are not affected. |
@@ -155,11 +173,12 @@ Turning off one category leaves the other categories active. Disabling the maste
 - **Interface conformance and missing implementations.** Missing method bodies and interface method bodies are now checked structurally (`NRQ2015`, `NRQ2016`), but the extension does not verify that a type implements every interface member or that the body content is correct.
 - **Ambiguous local references.** A duplicate declaration is reported as a declaration problem, but references to the ambiguous name are not additionally reported.
 - **Incomplete editing states.** An unfinished type alias, generic list, signature or declaration without a body is not invented as an error when the parser cannot establish malformation.
-- **Compiler diagnostics generally.** This is not a replacement for the Nirqoba compiler. The extension reports only the 29 local rules listed above, and its `NRQxxxx` numbers are its own; they are not compiler error codes.
+- **Missing semicolons and `register` binding restrictions.** There is no reliable offline statement parser or local binding offset index yet, so missing-semicolon checks and `register` with `&` or captured by an escaping closure are not reported. These remain documented future candidates rather than guesses.
+- **Compiler diagnostics generally.** This is not a replacement for the Nirqoba compiler. The extension reports only the 30 local rules listed above, and its `NRQxxxx` numbers are its own; they are not compiler error codes.
 
 Diagnostics update synchronously from the current document. There are no timers, background workers or arbitrary debounce delays.
 
-`scripts/diagnostics-benchmark.js` measures generated small, medium, large, deeply nested, malformed, declaration-heavy and new-rules files. A single run on the same machine with `v0.7.0` and `v0.8.0` gave an unchanged large index/parse cost (41.18 ms versus 41.09 ms on 18,001 lines) and a higher full diagnostics pass because more checks run: 67.78 ms versus 47.17 ms on large, 9.15 ms versus 7.01 ms on medium and 1.30 ms versus 1.21 ms on malformed. On the new-rules corpus (785 lines, 725 diagnostics) the full pass took 6.64 ms. Structural checks on the large file rose from 2.87 ms to 12.98 ms and symbol checks from 1.00 ms to 8.10 ms, accounted for by the eleven new structural rules and the new declaration-rule pass. Refreshing diagnostics for one uncached option set reuses the cached index and takes 5.70 ms on the large file versus 60.66 ms for a cold open; disabling diagnostics returns immediately without parsing. The cached-steady provider benchmark stayed effectively unchanged (medium 0.038 ms versus 0.058 ms, large 0.255 ms versus 0.302 ms). Timings vary under background load, and no incremental parsing is involved. `ARCHITECTURE.md` has runtime details, methodology and complete tables.
+`scripts/diagnostics-benchmark.js` measures generated small, medium, large, deeply nested, malformed, declaration-heavy and new-rules files, plus adversarial generic, visibility, malformed and quick-fix corpora. A same-session comparison of `v0.8.0` and `v0.9.0` on the large 18,001-line file shows cached diagnostic reuse and indexed scans cut the default prebuilt-index diagnostics pass from 11.67 ms to 2.27 ms (about 81% faster), structural checks from 7.19 ms to 1.11 ms, symbol checks from 4.07 ms to 0.16 ms and full analysis from 38.94 ms to 33.87 ms (index building dropped from 30.42 ms to 27.52 ms in that run). Config-change refresh on that file fell from 4.528 ms to 0.844 ms per uncached option set versus 30.79 ms cold open; medium default diagnostics fell from 1.185 ms to 0.434 ms, malformed from 0.206 ms to 0.100 ms and new-rules from 1.379 ms to 1.068 ms. Quick-fix construction on a prebuilt index takes under 1 ms even on diagnostic-heavy input (adversarial 641 diagnostics / 640 fixes: 0.546 ms; adversarial malformed 1,441 diagnostics / 480 fixes: 0.449 ms; zero-diagnostic files return in 0.000 ms). Disabling diagnostics returns immediately without parsing. Timings vary under background load, and no incremental parsing is involved. `ARCHITECTURE.md` has runtime details, methodology and complete tables.
 
 ## Testing and CI
 
@@ -169,9 +188,9 @@ npm run test:integration    # runs the real VS Code Extension Host suite
 npm run package             # builds the VSIX (prepublish runs npm test)
 ```
 
-The unit runner (`scripts/run-unit-tests.js`) automatically discovers all `test/*.test.js` files, so new test files are never silently skipped. The 199-test suite covers the tokenizer, parser, symbol index, navigation, completion, hover, diagnostics for all 29 rules, diagnostic options and per-option cache behavior, cache lifecycle, snippets, grammar scopes, a 45-file fixture corpus (15 valid and 30 malformed), the preserved v0.7.0 differential snapshot plus the v0.8.0 diagnostic snapshot, offline boundaries, release metadata and manifest settings defaults.
+The unit runner (`scripts/run-unit-tests.js`) automatically discovers all `test/*.test.js` files, so new test files are never silently skipped. The 228-test suite covers the tokenizer, parser, symbol index, navigation, completion, hover, diagnostics for all 30 rules, quick-fix edits and edge cases, diagnostic options and per-option cache behavior, cache lifecycle, optimization cache reuse, snippets, grammar scopes, a 47-file fixture corpus (16 valid and 31 malformed), the preserved v0.7.0 and v0.8.0 differential snapshots plus the v0.9.0 diagnostic snapshot, offline boundaries, release metadata and manifest settings defaults.
 
-The Extension Host suite uses `@vscode/test-electron` with real VS Code and no compiler. Its 12 tests activate the extension and verify language/provider registration, completion, hover, definition, references, rename, document symbols, snippet expansion, diagnostics open/edit/close behavior, per-document cache reuse, refresh and cleanup, live diagnostic setting changes refreshing open documents, disabled diagnostics staying cleared across isolated documents, and providers and navigation continuing to work while diagnostics are disabled. Set `VSCODE_EXECUTABLE_PATH` to use an installed VS Code; otherwise the harness downloads a stable VS Code build for testing. Extension Host tests and test tooling are development-only and are not shipped in the VSIX.
+The Extension Host suite uses `@vscode/test-electron` with real VS Code and no compiler. Its 15 tests activate the extension and verify language/provider registration, completion, hover, definition, references, rename, document symbols, snippet expansion, diagnostics open/edit/close behavior, per-document cache reuse, refresh and cleanup, live diagnostic setting changes refreshing open documents, disabled diagnostics staying cleared across isolated documents, providers and navigation continuing to work while diagnostics are disabled, quick-fix code actions applying edits and refreshing diagnostics immediately, unsupported diagnostics being skipped while settings are followed, and missing-parameter and signature-only trait quick fixes. Set `VSCODE_EXECUTABLE_PATH` to use an installed VS Code; otherwise the harness downloads a stable VS Code build for testing. Extension Host tests and test tooling are development-only and are not shipped in the VSIX.
 
 GitHub Actions (`.github/workflows/ci.yml`) runs on pull requests and pushes to `main`: unit tests on Node 22 and 24, Extension Host tests under `xvfb`, and VSIX packaging with required/forbidden content checks. CI never publishes or uses release secrets.
 
@@ -180,7 +199,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on pull requests and pushes to 
 ### From a VSIX file
 
 ```sh
-code --install-extension nirqoba-syntax-highlighter-0.8.0.vsix
+code --install-extension nirqoba-syntax-highlighter-0.9.0.vsix
 ```
 
 Reload VS Code after the install. Open any `.nrqba` file. The status bar shows **Nirqoba** and highlighting starts at once.
@@ -205,7 +224,8 @@ VS Code 1.85 or later. There are no runtime dependencies and no compiler require
 - **Syntactic resolution only.** The parser recognises documented declaration syntax and can miss deliberately unusual formatting. It does not type-check, infer the type of arbitrary receivers, support overloads or follow imported symbols. Unqualified calls use lexical scope; fields need `self.` or a resolved struct-literal type.
 - **Rename is deliberately conservative.** It refuses module names, impl blocks, ambiguous declarations, unresolved calls or members, conflicting names and names shadowed by a local binding. Unresolved occurrences remain untouched because changing them could corrupt the source.
 - **Syntax-aware completion only.** Context detection is line-local and heuristic. It does not resolve modules, types or scopes; member menus are limited to verified standard-library APIs and declarations in the current document. Bundled standard-library data is a curated, reference-verified subset (151 completion entries, 27 modules, 126 member APIs), not a generated copy of the complete standard library.
-- **Local syntactic diagnostics only.** The Problems panel reports only problems the local parser and symbol index can prove, using the 29 rules above. It does not type-check, resolve imports, validate receiver members, check borrow/lifetime semantics or reproduce compiler diagnostics. Its `NRQxxxx` codes are independent of compiler diagnostic numbering. Use the Nirqoba compiler for complete validation.
+- **Local syntactic diagnostics only.** The Problems panel reports only problems the local parser and symbol index can prove, using the 30 rules above. It does not type-check, resolve imports, validate receiver members, check borrow/lifetime semantics or reproduce compiler diagnostics. Its `NRQxxxx` codes are independent of compiler diagnostic numbering. Use the Nirqoba compiler for complete validation.
+- **Quick fixes are intentionally narrow.** Only the seven diagnostic/fix relationships in [Quick fixes](#quick-fixes) are offered. The extension never invents a fix for duplicates, unknown symbols, missing semicolons, malformed generics or ambiguous parameter/ownership cases; unsupported diagnostics simply show no code action. Missing-semicolon and `register` binding (`&`/escaping closure) checks are not implemented because the offline parser does not provide a reliable statement/binding model for them.
 - **Diagnostic settings are toggles, not a rule editor.** The five boolean settings enable or disable the master switch, the three categories and informational findings. Individual rules, severities and custom messages cannot be configured.
 - **Some unresolved references are intentionally quiet.** Imported modules, external symbols and unknown identifiers are not marked undefined because cross-file resolution is unavailable. A limitation of the extension is not presented as a language error.
 - **Diagnostics are conservative near incomplete edits.** A finished malformed construct is reported; a declaration that is merely unfinished at the end of the file is usually left alone until it can be classified. `main` checks skip `extern`, annotated or calling-convention headers, and malformed headers.
@@ -232,14 +252,15 @@ VS Code 1.85 or later. There are no runtime dependencies and no compiler require
 | Duplicate, impl, type-alias and self passes | `src/diagnosticSymbols.js` |
 | Declaration placement, body, visibility and `main` passes | `src/diagnosticDeclarations.js` |
 | Diagnostic orchestration and option filtering | `src/diagnostics.js` |
+| Deterministic quick-fix construction | `src/quickFixes.js` |
 | Versioned per-document analysis and per-options diagnostics cache | `src/documentState.js` |
-| VS Code provider registration and diagnostic lifecycle | `src/extension.js` |
+| VS Code provider registration, code actions and diagnostic lifecycle | `src/extension.js` |
 | Unit tests, fixtures and differential snapshots | `test/`, `test/fixtures/`, `test/snapshots/` |
 | Automatic unit test discovery | `scripts/run-unit-tests.js` |
 | Extension Host harness and suite | `test/extensionHost/` |
 | CI workflow | `.github/workflows/ci.yml` |
 
-The adapter creates one diagnostic collection and registers six providers for the `nirqoba` language: document symbols, completion, hover, definition, references and rename. It also registers five workspace listeners: open, change, save, close and configuration change. Diagnostics are read from the per-document `nirqoba.diagnostics.*` settings, set for Nirqoba documents and deleted when a document closes or diagnostics are disabled. A configuration change affecting any diagnostic setting refreshes every open Nirqoba document immediately, and changing a setting reuses the existing index and per-options diagnostics. Diagnostics, outline, navigation, rename and completion reuse the versioned per-document index and diagnostics from `src/documentState.js`; change and close events invalidate that state. See `ARCHITECTURE.md` for parser, symbol identity, diagnostics, cache, navigation, testing and grammar details.
+The adapter creates one diagnostic collection and registers seven providers for the `nirqoba` language: document symbols, completion, hover, definition, references, rename and quick-fix code actions. It also registers five workspace listeners: open, change, save, close and configuration change (13 subscriptions in total). Diagnostics are read from the per-document `nirqoba.diagnostics.*` settings, set for Nirqoba documents and deleted when a document closes or diagnostics are disabled. Code actions filter requested diagnostics by live diagnostic settings and requested range, and are never offered for unsupported rules. A configuration change affecting any diagnostic setting refreshes every open Nirqoba document immediately, and changing a setting reuses the existing index and per-options diagnostics. Diagnostics, outline, navigation, rename and completion reuse the versioned per-document index and diagnostics from `src/documentState.js`; change and close events invalidate that state. See `ARCHITECTURE.md` for parser, symbol identity, diagnostics, quick fixes, cache, navigation, testing and grammar details.
 
 ## Publishing
 
