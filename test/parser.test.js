@@ -255,6 +255,26 @@ test('unclosed and unexpected delimiters do not duplicate symbols', () => {
   assert.doesNotThrow(() => JSON.stringify(symbols));
 });
 
+test('nested braces inside methods do not create phantom fields', () => {
+  const text = [
+    'module nested;',
+    'class Counter {',
+    '    private int count;',
+    '    public int function next() {',
+    '        if (self.count > 0) {',
+    '            self.count = 0;',
+    '        }',
+    '        return self.count;',
+    '    }',
+    '}'
+  ].join('\n');
+  const symbols = parseSymbols(text);
+  const counter = find(symbols, 'Counter');
+
+  assert.ok(counter);
+  assert.deepEqual(names(counter.children), ['count', 'next']);
+});
+
 test('deeply nested and large files stay responsive', () => {
   const depth = 600;
   const deep = `int function deep() {\n${'{'.repeat(depth)}\n${'}'.repeat(depth)}\n}`;

@@ -567,7 +567,7 @@ function addStructMembers(container, tokens, open, close) {
   for (let index = open + 1; index <= close; index += 1) {
     const token = tokens[index];
 
-    if (token.value === '{' && depth === 0) {
+    if (token.value === '{') {
       depth += 1;
       continue;
     }
