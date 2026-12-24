@@ -352,6 +352,56 @@ const SYNTHETIC = {
   large: buildSource(20)
 };
 
+const SYNTHETIC_V080 = {
+  structural_rules: [
+    'module diagnostics_v080;',
+    'trait Drawable { string function draw(); }',
+    'public private int function conflicting() { return 1; }',
+    'public public int function duplicate_vis() { return 1; }',
+    'struct Box<, T> { public T value; }',
+    'struct Pair<T, T> { public T first; }',
+    'int function missing_params { return 0; }',
+    'int function empty_segment(, int value) { return value; }',
+    'int function dup_param(int value, int value) { return value; }',
+    'int function bad_register() { register int x = 1; return x; }',
+    'void function bad_mut() { mut ptr int p = nullptr; }',
+    'void function bad_borrow(borrow Game g) { }',
+    'owned shared ptr int p = nullptr;'
+  ].join('\n'),
+  declaration_rules: [
+    'module declarations_v080;',
+    'enum Shape { public Circle(int) }',
+    'interface Drawable { void function draw() { } }',
+    'struct Box { int function size(); }',
+    'int function nested() { module inside; import list; return 0; }',
+    'int function helper() { return 0; }',
+    'import list;',
+    'string function main(int argc) { return ""; }',
+    'module declarations_v080;'
+  ].join('\n')
+};
+
+function serializeInput(name, text) {
+  const documentId = `file:///differential/${name.replace(/[^A-Za-z0-9_.-]/g, '_')}.nrqba`;
+  const tokens = tokenize(text);
+  const parsed = parseDocument(text);
+  const index = buildSymbolIndex(text, { documentId });
+  return {
+    bytes: text.length,
+    lines: text.split('\n').length,
+    tokens: tokens.map(serializeToken),
+    parsed: {
+      codeTokens: parsed.codeTokens.map(serializeToken),
+      symbols: parsed.symbols.map(serializeSymbol)
+    },
+    index: serializeIndex(index),
+    diagnostics: analyze(text, { documentId }).map(serializeDiagnostic),
+    structural: diagnoseStructural(index).map(serializeDiagnostic),
+    symbols: diagnoseSymbols(index).map(serializeDiagnostic),
+    languageService: serializeLanguageService(text)
+  };
+}
+
 function buildSnapshot() {
   const inputs = {};
   for (const file of fs.readdirSync(fixtureDir).filter((name) => name.endsWith('.nrqba')).sort()) {
@@ -363,24 +413,15 @@ function buildSnapshot() {
 
   const snapshot = {};
   for (const [name, text] of Object.entries(inputs)) {
-    const documentId = `file:///differential/${name.replace(/[^A-Za-z0-9_.-]/g, '_')}.nrqba`;
-    const tokens = tokenize(text);
-    const parsed = parseDocument(text);
-    const index = buildSymbolIndex(text, { documentId });
-    snapshot[name] = {
-      bytes: text.length,
-      lines: text.split('\n').length,
-      tokens: tokens.map(serializeToken),
-      parsed: {
-        codeTokens: parsed.codeTokens.map(serializeToken),
-        symbols: parsed.symbols.map(serializeSymbol)
-      },
-      index: serializeIndex(index),
-      diagnostics: analyze(text, { documentId }).map(serializeDiagnostic),
-      structural: diagnoseStructural(index).map(serializeDiagnostic),
-      symbols: diagnoseSymbols(index).map(serializeDiagnostic),
-      languageService: serializeLanguageService(text)
-    };
+    snapshot[name] = serializeInput(name, text);
+  }
+  return snapshot;
+}
+
+function buildV080Snapshot() {
+  const snapshot = {};
+  for (const [name, text] of Object.entries(SYNTHETIC_V080)) {
+    snapshot[`synthetic:${name}`] = serializeInput(`synthetic:${name}`, text);
   }
   return snapshot;
 }
@@ -388,16 +429,19 @@ function buildSnapshot() {
 function main() {
   const mode = process.argv[2];
   const target = process.argv[3] || path.join(root, 'test', 'snapshots', 'v0.7.0-differential.json');
-  const snapshot = buildSnapshot();
+  const snapshot =
+    mode === '--write-v080' || mode === '--check-v080'
+      ? buildV080Snapshot()
+      : buildSnapshot();
 
-  if (mode === '--write') {
+  if (mode === '--write' || mode === '--write-v080') {
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, `${JSON.stringify(snapshot)}\n`);
     console.log(`wrote ${target}`);
     return;
   }
 
-  if (mode === '--check') {
+  if (mode === '--check' || mode === '--check-v080') {
     const expected = JSON.parse(fs.readFileSync(target, 'utf8'));
     const assert = require('node:assert/strict');
     assert.deepStrictEqual(snapshot, expected);
@@ -412,4 +456,4 @@ if (require.main === module) {
   main();
 }
 
-module.exports = { buildSnapshot };
+module.exports = { buildSnapshot, buildV080Snapshot };
