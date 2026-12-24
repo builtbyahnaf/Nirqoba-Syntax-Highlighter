@@ -49,7 +49,12 @@ function offsetAtPosition(text, line, character) {
 }
 
 function enclosingContainer(symbols, offset, best = undefined) {
-  for (const symbol of symbols) {
+  const stack = [];
+  for (let index = symbols.length - 1; index >= 0; index -= 1) {
+    stack.push(symbols[index]);
+  }
+  while (stack.length > 0) {
+    const symbol = stack.pop();
     if (symbol.startOffset > offset || symbol.endOffset < offset) {
       continue;
     }
@@ -58,7 +63,9 @@ function enclosingContainer(symbols, offset, best = undefined) {
         best = symbol;
       }
     }
-    best = enclosingContainer(symbol.children, offset, best);
+    for (let index = symbol.children.length - 1; index >= 0; index -= 1) {
+      stack.push(symbol.children[index]);
+    }
   }
   return best;
 }
@@ -186,21 +193,26 @@ function localTypeEntries(text, index = undefined) {
     return entries;
   }
 
-  const visit = (symbols) => {
-    for (const symbol of symbols) {
-      if (LOCAL_TYPE_KINDS.has(symbol.kind)) {
-        entries.push({
-          label: symbol.name,
-          kind: 'type',
-          detail: `${symbol.kind} in this document`,
-          documentation: `Local ${symbol.kind} declaration.`,
-          category: 'localType'
-        });
-      }
-      visit(symbol.children);
+  const stack = [];
+  const symbols = parseSymbols(text);
+  for (let index = symbols.length - 1; index >= 0; index -= 1) {
+    stack.push(symbols[index]);
+  }
+  while (stack.length > 0) {
+    const symbol = stack.pop();
+    if (LOCAL_TYPE_KINDS.has(symbol.kind)) {
+      entries.push({
+        label: symbol.name,
+        kind: 'type',
+        detail: `${symbol.kind} in this document`,
+        documentation: `Local ${symbol.kind} declaration.`,
+        category: 'localType'
+      });
     }
-  };
-  visit(parseSymbols(text));
+    for (let index = symbol.children.length - 1; index >= 0; index -= 1) {
+      stack.push(symbol.children[index]);
+    }
+  }
   return entries;
 }
 
