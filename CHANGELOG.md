@@ -2,6 +2,47 @@
 
 All notable changes to the Nirqoba VS Code extension are recorded here.
 
+## [0.9.0] - 2026-12-24
+
+Diagnostic precision, safe local quick fixes and performance update: stricter diagnostics with fewer false positives, a new unterminated-block-comment rule (30 total), deterministic Code Actions for seven provable fixes, cached diagnostic scans and faster quick-fix construction, expanded fixtures, tests, benchmarks and the v0.9.0 differential snapshot. The extension remains fully offline with no runtime dependencies.
+
+### Added
+
+- **Structural diagnostic `NRQ1018`** (error, structural category): a block comment opened with `/*` that reaches end of document without a closing `*/` is reported over the exact comment token range. `/**/` and comments containing further `/*` markers are handled lexically because block comments do not nest; `/*/` is unterminated. The catalog now has 30 codes.
+- **Deterministic quick fixes** in `src/quickFixes.js` (`buildQuickFixes(index, diagnostics)`), exposed through a `CodeActionProvider` for `nirqoba` documents:
+  - `NRQ1007`: replace `trait` with `interface` only when the trait body is signature-only.
+  - `NRQ1008` / `NRQ1009` / `NRQ2014`: remove the conflicting, duplicate or misplaced visibility modifier with the minimal adjacent whitespace edit.
+  - `NRQ1012`: remove an unexpected comma from a parameter list, or insert `()` after a function/method name (including closed generics) when the parameter list is missing.
+  - `NRQ1014`: swap directly adjacent `var`/`let` and `register`, preserving separating spaces or tabs.
+  - `NRQ1017`: remove the later conflicting ownership qualifier with the minimal adjacent whitespace edit.
+  - Actions are deduplicated, carry exact workspace edits linked to published diagnostics, ignore unsupported/ambiguous diagnostics, follow live diagnostic settings and requested ranges, and refresh immediately after edits or fix application.
+- Two fixtures: `test/fixtures/expanded/precision_valid.nrqba` (generic `fn(...)` types, member names matching qualifier keywords, balanced block comments, `impl<T>`) and `test/fixtures/malformed/unterminated_block_comment.nrqba` (`NRQ1018`). Fixture corpus is now 47 files (16 valid, 31 malformed).
+- `test/snapshots/v0.9.0-differential.json` (148,729 bytes) with ten synthetic v0.9.0 cases covering precision fixes, comments, visibility/parameter/register/ownership/trait quick fixes, nested scopes and related information; `scripts/differential.js` gains `--write-v090` and `--check-v090` modes. The v0.7.0 and v0.8.0 snapshots are untouched.
+- `test/quickFixes.test.js`: exact resulting text for every fix, overlapping diagnostics, adjacent edits, nested scopes, multiline declarations, comments/strings, CRLF offsets, large diagnostic-heavy documents and convergence after repeated fixes.
+- Extension unit and real Extension Host tests for code-action application and immediate diagnostic refresh, range/setting filtering, unsupported diagnostics, missing-parameter and signature-only trait fixes, plus optimization tests asserting cached token facts and visibility context reuse.
+- Benchmark additions in `scripts/diagnostics-benchmark.js`: adversarial generic, visibility, malformed and quick-fix corpora, plus a quick-fix construction table on a prebuilt index. The first baseline table remains unchanged.
+
+### Fixed
+
+- `NRQ1006` no longer false-positives on `fn(...)` function types inside generic lists and now reports unclosed generics on declarations preceded by visibility modifiers such as `public impl<T`.
+- Single-qualifier member accesses such as `foo.register`, `foo.mut`, `foo.borrow` and `foo.owned` are no longer treated as misplaced qualifier keywords.
+- Code-action context diagnostics are filtered by both live diagnostic settings and the requested range, so stale or unsupported diagnostics cannot produce actions.
+
+### Changed
+
+- **Diagnostic performance:** `getTokenFacts` and `collectVisibilityContext` cache shared token facts and visibility contexts per symbol index in a `WeakMap`; visibility and declaration scans use precomputed keyword, bracket and comment/literal occurrence lists, sweep/stack context evaluation and depth filtering for module/import rules. Structural, symbol and declaration passes consume indexed lists instead of rescanning tokens per rule.
+- **Quick-fix performance:** diagnostic ranges resolve to token offsets through binary search over precomputed line starts, and `buildQuickFixes` returns immediately when there are no diagnostics.
+- Same-session benchmarks against `v0.8.0` on the large 18,001-line file: default diagnostics on a prebuilt index fell from 11.67 ms to 2.27 ms (~81% faster), structural checks from 7.19 ms to 1.11 ms, symbol checks from 4.07 ms to 0.16 ms, full analysis from 38.94 ms to 33.87 ms and config-change refresh per uncached option set from 4.528 ms to 0.844 ms. Medium default diagnostics fell from 1.185 ms to 0.434 ms; adversarial quick-fix construction is under 1 ms (0.546 ms for 641 diagnostics / 640 fixes).
+- Missing-semicolon detection and `register` binding `&`/escaping-closure restrictions remain intentionally unimplemented and documented, because the offline parser has no reliable statement/binding model for them; no diagnostic or auto-fix is guessed.
+- README, ARCHITECTURE, STATUS and TODO updated for 30 codes, quick fixes, performance measurements and limitations. Version is `0.9.0`.
+- Unit suite grew from 199 to 228 tests across 17 files; Extension Host suite from 12 to 15 tests. All v0.7.0 and v0.8.0 tests and snapshots remain unchanged and passing.
+
+### Validation
+
+- `npm test`: 228/228 passing; real Extension Host suite in VS Code 1.146.0: 15/15 passing.
+- Final VSIX built, inspected for required/forbidden contents, installed into a fresh isolated VS Code profile and smoke-validated locally (activation, providers/navigation, diagnostics, quick-fix code actions, live settings and snippets).
+- Publisher `nirqoba` remains a local placeholder; nothing has been pushed, tagged remotely or published.
+
 ## [0.8.0] - 2026-12-24
 
 Diagnostic intelligence and developer configuration update: 19 new locally provable diagnostic rules (29 total), per-category VS Code settings with live refresh, per-options diagnostics caching, expanded fixtures, tests, benchmarks and snapshots. The extension remains fully offline with no runtime dependencies.
