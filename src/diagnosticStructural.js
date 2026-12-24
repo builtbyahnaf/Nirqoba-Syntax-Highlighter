@@ -697,6 +697,149 @@ function diagnoseFunctionSignatures(index) {
   return diagnostics;
 }
 
+function diagnoseRegisterPlacement(index) {
+  const diagnostics = [];
+  for (let cursor = 0; cursor < index.codeTokens.length; cursor += 1) {
+    const token = index.codeTokens[cursor];
+    if (token.type !== 'keyword' || token.value !== 'register') {
+      continue;
+    }
+    const next = index.codeTokens[cursor + 1];
+    if (!next) {
+      continue;
+    }
+    if (next.value === 'let' || next.value === 'var') {
+      continue;
+    }
+    diagnostics.push(
+      makeDiagnostic(
+        'NRQ1014',
+        rangeOfToken(token),
+        '`register` must be followed by `let` or `var`.'
+      )
+    );
+  }
+  return diagnostics;
+}
+
+function diagnoseMutPlacement(index) {
+  const diagnostics = [];
+  for (let cursor = 0; cursor < index.codeTokens.length; cursor += 1) {
+    const token = index.codeTokens[cursor];
+    if (token.type !== 'keyword' || token.value !== 'mut') {
+      continue;
+    }
+    const previous = index.codeTokens[cursor - 1];
+    if (previous && previous.value === 'borrow') {
+      continue;
+    }
+    diagnostics.push(
+      makeDiagnostic(
+        'NRQ1015',
+        rangeOfToken(token),
+        '`mut` is only valid immediately after `borrow`.'
+      )
+    );
+  }
+  return diagnostics;
+}
+
+function isArrayViewStart(index, cursor) {
+  const token = index.codeTokens[cursor];
+  if (!token || token.value !== 'array_view') {
+    return false;
+  }
+  const next = index.codeTokens[cursor + 1];
+  if (!next) {
+    return false;
+  }
+  return next.value === '<';
+}
+
+function diagnoseBorrowQualifiers(index) {
+  const diagnostics = [];
+  for (let cursor = 0; cursor < index.codeTokens.length; cursor += 1) {
+    const token = index.codeTokens[cursor];
+    if (token.type !== 'keyword' || token.value !== 'borrow') {
+      continue;
+    }
+    let nextCursor = cursor + 1;
+    let candidate = index.codeTokens[nextCursor];
+    if (!candidate) {
+      continue;
+    }
+    if (candidate.value === 'mut') {
+      nextCursor += 1;
+      candidate = index.codeTokens[nextCursor];
+      if (!candidate) {
+        continue;
+      }
+    }
+
+    let valid = candidate.value === 'ptr';
+    if (!valid && candidate.value === 'array_view') {
+      const next = index.codeTokens[nextCursor + 1];
+      valid = !next || next.value === '<';
+    }
+    if (!valid && candidate.type === 'identifier') {
+      const viewToken = index.codeTokens[nextCursor + 1];
+      if (viewToken && viewToken.value === 'array_view') {
+        const angle = index.codeTokens[nextCursor + 2];
+        valid = !angle || angle.value === '<';
+      }
+    }
+    if (valid) {
+      continue;
+    }
+    diagnostics.push(
+      makeDiagnostic(
+        'NRQ1016',
+        rangeOfToken(token),
+        '`borrow` must qualify `ptr` or `array_view<T>`.'
+      )
+    );
+  }
+  return diagnostics;
+}
+
+function diagnoseOwnershipCombinations(index) {
+  const diagnostics = [];
+  const tokens = index.codeTokens;
+  const isFamily = (token) => token && token.type === 'keyword' && OWNERSHIP_QUALIFIERS.has(token.value);
+
+  for (let cursor = 0; cursor < tokens.length; cursor += 1) {
+    const token = tokens[cursor];
+    if (!isFamily(token)) {
+      continue;
+    }
+    const next = tokens[cursor + 1];
+    let conflict = isFamily(next);
+    if (!conflict && next && next.value === 'ptr') {
+      conflict = isFamily(tokens[cursor + 2]);
+    }
+    if (!conflict) {
+      continue;
+    }
+    const other = next.value === 'ptr' ? tokens[cursor + 2] : next;
+    diagnostics.push(
+      makeDiagnostic(
+        'NRQ1017',
+        rangeOfToken(other),
+        `Conflicting ownership qualifiers '${token.value}' and '${other.value}'.`,
+        [
+          related(
+            `First ownership qualifier '${token.value}' is here.`,
+            rangeOfToken(token)
+          )
+        ]
+      )
+    );
+    cursor += next.value === 'ptr' ? 2 : 1;
+  }
+
+  return diagnostics;
+}
+
 function diagnoseStructural(index) {
   return [
     ...diagnoseDelimiters(index),
@@ -706,7 +849,11 @@ function diagnoseStructural(index) {
     ...diagnoseReservedTraits(index),
     ...diagnoseVisibilityModifiers(index),
     ...diagnoseGenericParameters(index),
-    ...diagnoseFunctionSignatures(index)
+    ...diagnoseFunctionSignatures(index),
+    ...diagnoseRegisterPlacement(index),
+    ...diagnoseMutPlacement(index),
+    ...diagnoseBorrowQualifiers(index),
+    ...diagnoseOwnershipCombinations(index)
   ];
 }
 
@@ -719,5 +866,9 @@ module.exports = {
   diagnoseReservedTraits,
   diagnoseVisibilityModifiers,
   diagnoseGenericParameters,
-  diagnoseFunctionSignatures
+  diagnoseFunctionSignatures,
+  diagnoseRegisterPlacement,
+  diagnoseMutPlacement,
+  diagnoseBorrowQualifiers,
+  diagnoseOwnershipCombinations
 };
