@@ -1194,10 +1194,20 @@ function resolveSimple(index, name, offset, kinds, options = {}) {
   return uniqueRootCandidates(index, name, kinds) || undefined;
 }
 
+function selfMemberAt(index, offset, name) {
+  const container = selfContainer(index, offset);
+  if (!container) {
+    return undefined;
+  }
+  return selfMember(index, container, name);
+}
+
 module.exports = {
   TYPE_KINDS,
   MEMBER_KINDS,
   CALLABLE_KINDS,
+  selfContainer,
+  selfMemberAt,
   SCOPE_KINDS,
   NAVIGABLE_KINDS,
   buildSymbolIndex,
