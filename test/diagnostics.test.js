@@ -205,6 +205,49 @@ test('unterminated block comments report the comment token range', () => {
   );
 });
 
+test('block comment boundaries ignore strings and keep CRLF ranges exact', () => {
+  assert.deepEqual(
+    analyze(
+      source([
+        'module app;',
+        'const string OPEN = "/* not a comment";',
+        'const string CLOSE = "*/";',
+        '/* inline */ int function main() { return 0; }'
+      ])
+    ),
+    []
+  );
+
+  const unclosed = only(
+    source([
+      'module app;',
+      '/* comment opens before code',
+      'let string text = "unterminated;',
+      'int function main() { return ( [ { ; }'
+    ]),
+    'NRQ1018'
+  );
+  assertRange(unclosed, 1, 0, 3, 38);
+
+  const crlf = only(
+    ['module app;', '/* first line', 'second line'].join('\r\n'),
+    'NRQ1018'
+  );
+  assertRange(crlf, 1, 0, 2, 11);
+
+  const closedCrlf = analyze(
+    ['module app;', '/* first', 'second */', 'int function main() { return 0; }'].join('\r\n')
+  );
+  assert.deepEqual(closedCrlf, []);
+
+  const nestedOpen = '/* open /* nested';
+  const unterminatedWithNestedMarker = only(
+    source(['module app;', nestedOpen]),
+    'NRQ1018'
+  );
+  assertRange(unterminatedWithNestedMarker, 1, 0, 1, nestedOpen.length);
+});
+
 test('missing declaration names are reported at the declaration keyword', () => {
   const diagnostics = analyze(source([
     'module app;',
