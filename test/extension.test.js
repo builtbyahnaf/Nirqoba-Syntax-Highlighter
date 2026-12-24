@@ -1378,6 +1378,664 @@ test('applying a code action edit refreshes diagnostics for that document only',
   });
 });
 
+const EDITOR_FIXTURE_DIR = path.join(__dirname, 'fixtures', 'editor');
+const SHOWCASE_TEXT = fs.readFileSync(path.join(EDITOR_FIXTURE_DIR, 'editor_showcase.nrqba'), 'utf8');
+
+test('semantic tokens provider encodes cached analysis and respects the enable setting', () => {
+  const registration = registrations.find((entry) => entry.type === 'semanticTokens');
+  assert.ok(registration);
+  assert.deepEqual(registration.legend, {
+    tokenTypes: [
+      'namespace',
+      'type',
+      'class',
+      'enum',
+      'interface',
+      'struct',
+      'typeParameter',
+      'parameter',
+      'variable',
+      'property',
+      'enumMember',
+      'function',
+      'method'
+    ],
+    tokenModifiers: ['declaration', 'readonly', 'static', 'defaultLibrary']
+  });
+  const provider = registration.provider;
+  const emitter = provider.emitter;
+  assert.equal(provider.onDidChangeDocumentSemanticTokens, emitter.event);
+
+  const document = makeDocument(SHOWCASE_TEXT, {
+    uri: { scheme: 'file', fsPath: 'file:///semantic-showcase.nrqba' }
+  });
+  const tokens = provider.provideDocumentSemanticTokens(document);
+  assert.ok(tokens instanceof SemanticTokens);
+  assert.ok(tokens.data instanceof Uint32Array);
+  assert.equal(tokens.data.length, 45 * 5);
+  assert.equal(hasCachedDocument(document), true);
+
+  configurationValues['semanticHighlighting.enabled'] = false;
+  try {
+    const disabled = makeDocument(SHOWCASE_TEXT, {
+      uri: { scheme: 'file', fsPath: 'file:///semantic-disabled.nrqba' }
+    });
+    const plain = makeDocument(SHOWCASE_TEXT, {
+      languageId: 'plaintext',
+      uri: { scheme: 'file', fsPath: 'file:///semantic-disabled.txt' }
+    });
+    const before = emitter.fireCount;
+
+    assert.equal(provider.provideDocumentSemanticTokens(disabled), undefined);
+    assert.equal(provider.provideDocumentSemanticTokens(plain), undefined);
+    assert.equal(hasCachedDocument(disabled), false);
+    assert.equal(hasCachedDocument(plain), false);
+    assert.equal(peekDocumentAnalysis(disabled), undefined);
+
+    fireConfigurationChange('nirqoba.semanticHighlighting.enabled');
+    assert.equal(emitter.fireCount, before + 1);
+
+    workspaceHandlers.change({ document: disabled });
+    workspaceHandlers.change({ document: plain });
+    assert.equal(emitter.fireCount, before + 1);
+    workspaceHandlers.close(disabled);
+  } finally {
+    configurationValues['semanticHighlighting.enabled'] = true;
+  }
+  assert.equal(hasCachedDocument(document), true);
+});
+
+test('semantic token changes fire for Nirqoba edits and drop stale results after close', () => {
+  const provider = registrations.find((entry) => entry.type === 'semanticTokens').provider;
+  const emitter = provider.emitter;
+  const uri = { scheme: 'file', fsPath: 'file:///semantic-rapid.nrqba' };
+  const document = makeVersionedDocument(SHOWCASE_TEXT, { uri });
+
+  try {
+    workspaceHandlers.open(document);
+    const before = emitter.fireCount;
+    workspaceHandlers.change({ document });
+    assert.equal(emitter.fireCount, before + 1);
+
+    const fullTokens = provider.provideDocumentSemanticTokens(document);
+    assert.equal(fullTokens.data.length, 45 * 5);
+
+    const tiny = 'module tiny;\n';
+    document.replaceText(tiny);
+    workspaceHandlers.change({ document });
+    assert.equal(emitter.fireCount, before + 2);
+
+    const tinyTokens = provider.provideDocumentSemanticTokens(document);
+    assert.ok(tinyTokens.data.length > 0);
+    assert.ok(tinyTokens.data.length < fullTokens.data.length);
+
+    const plain = makeDocument('module other;\n', {
+      languageId: 'plaintext',
+      uri: { scheme: 'file', fsPath: 'file:///semantic-rapid.txt' }
+    });
+    workspaceHandlers.change({ document: plain });
+    assert.equal(emitter.fireCount, before + 2);
+  } finally {
+    workspaceHandlers.close(document);
+  }
+  assert.equal(hasCachedDocument(document), false);
+  assert.equal(peekDocumentAnalysis(document), undefined);
+});
+
+test('formatting provider honors the fixture snapshot, EOL and live settings', () => {
+  const provider = registrations.find((entry) => entry.type === 'formatting').provider;
+  const source = fs.readFileSync(path.join(EDITOR_FIXTURE_DIR, 'editor_formatting.nrqba'), 'utf8');
+  const expected = fs.readFileSync(
+    path.join(EDITOR_FIXTURE_DIR, 'editor_formatting.expected.nrqba'),
+    'utf8'
+  );
+  const document = makeDocument(source, {
+    uri: { scheme: 'file', fsPath: 'file:///formatting.nrqba' }
+  });
+
+  const edits = provider.provideDocumentFormattingEdits(document, { insertSpaces: true, tabSize: 4 }, {});
+  assert.equal(edits.length, 1);
+  assert.deepEqual(edits[0].range.start, { line: 0, character: 0 });
+  assert.equal(edits[0].range.end.line, source.split(/\r?\n/).length - 1);
+  assert.equal(edits[0].newText, expected);
+  assert.equal(applyWorkspaceEdits(source, edits), expected);
+
+  assert.deepEqual(
+    provider.provideDocumentFormattingEdits(makeDocument(expected), {}, {}),
+    []
+  );
+  assert.deepEqual(
+    provider.provideDocumentFormattingEdits(
+      makeDocument(source, { languageId: 'plaintext' }),
+      {},
+      {}
+    ),
+    []
+  );
+
+  const unsafe = 'module m;\nint function f() {\n    return 1;\n';
+  assert.deepEqual(provider.provideDocumentFormattingEdits(makeDocument(unsafe), {}, {}), []);
+
+  const crlf = 'module m;\r\nint function f(){\r\nreturn 1;\r\n}\r\n';
+  const crlfEdits = provider.provideDocumentFormattingEdits(makeDocument(crlf), {}, {});
+  assert.equal(crlfEdits.length, 1);
+  assert.equal(crlfEdits[0].newText, 'module m;\r\nint function f() {\r\n    return 1;\r\n}\r\n');
+  assert.equal(crlfEdits[0].newText.replace(/\r\n/g, '').includes('\n'), false);
+
+  const simple = 'int function f(){\nreturn 1;\n}';
+  try {
+    configurationValues['format.indentWidth'] = 99;
+    const wide = provider.provideDocumentFormattingEdits(makeDocument(simple), {}, {});
+    assert.equal(wide[0].newText, 'int function f() {\n        return 1;\n}');
+
+    configurationValues['format.indentWidth'] = 2;
+    const narrow = provider.provideDocumentFormattingEdits(makeDocument(simple), {}, {});
+    assert.equal(narrow[0].newText, 'int function f() {\n  return 1;\n}');
+
+    configurationValues['format.indentWidth'] = 4;
+    configurationValues['format.useTabs'] = true;
+    const tabs = provider.provideDocumentFormattingEdits(makeDocument(simple), {}, {});
+    assert.equal(tabs[0].newText, 'int function f() {\n\treturn 1;\n}');
+  } finally {
+    configurationValues['format.indentWidth'] = 4;
+    configurationValues['format.useTabs'] = false;
+  }
+});
+
+test('range formatting provider edits only requested lines and preserves safety', () => {
+  const provider = registrations.find((entry) => entry.type === 'rangeFormatting').provider;
+  const lines = [
+    'module m;',
+    'int function a(){',
+    'return 1;',
+    '}',
+    'int function b(){',
+    'if(true){',
+    'return 2;',
+    '  }',
+    'return 3;',
+    '}',
+    'int function c(){',
+    'return 4;',
+    '}'
+  ];
+  const text = lines.join('\n');
+  const document = makeDocument(text, {
+    uri: { scheme: 'file', fsPath: 'file:///range.nrqba' }
+  });
+
+  const edits = provider.provideDocumentRangeFormattingEdits(document, new Range(4, 0, 7, 0), {}, {});
+  assert.deepEqual(edits.map((edit) => edit.range.start.line), [4, 5, 6]);
+  assert.deepEqual(edits.map((edit) => edit.newText), [
+    'int function b() {',
+    '    if (true) {',
+    '        return 2;'
+  ]);
+  for (const edit of edits) {
+    const line = edit.range.start.line;
+    assert.equal(edit.range.start.character, 0);
+    assert.equal(edit.range.end.character, lines[line].length);
+  }
+  const applied = applyWorkspaceEdits(text, edits).split('\n');
+  assert.equal(applied[4], 'int function b() {');
+  assert.equal(applied[5], '    if (true) {');
+  assert.equal(applied[6], '        return 2;');
+  for (const line of [0, 1, 2, 3, 7, 8, 9, 10, 11, 12]) {
+    assert.equal(applied[line], lines[line], `line ${line} stays untouched`);
+  }
+
+  const exclusive = provider.provideDocumentRangeFormattingEdits(
+    document,
+    new Range(4, 0, 6, 0),
+    {},
+    {}
+  );
+  assert.deepEqual(exclusive.map((edit) => edit.range.start.line), [4, 5]);
+
+  assert.deepEqual(
+    provider.provideDocumentRangeFormattingEdits(document, undefined, {}, {}),
+    []
+  );
+  assert.deepEqual(
+    provider.provideDocumentRangeFormattingEdits(document, new Range(90, 0, 95, 0), {}, {}),
+    []
+  );
+  assert.deepEqual(
+    provider.provideDocumentRangeFormattingEdits(
+      makeDocument(text, { languageId: 'plaintext' }),
+      new Range(4, 0, 7, 0),
+      {},
+      {}
+    ),
+    []
+  );
+  const unsafe = 'module m;\nint function f(){\nreturn 1;\n';
+  assert.deepEqual(
+    provider.provideDocumentRangeFormattingEdits(makeDocument(unsafe), new Range(0, 0, 2, 0), {}, {}),
+    []
+  );
+});
+
+test('on-type formatting provider reacts to braces and newlines only', () => {
+  const registration = registrations.find((entry) => entry.type === 'onTypeFormatting');
+  assert.deepEqual(registration.triggerCharacters, ['}', '\n']);
+  const provider = registration.provider;
+  const text = 'int function f() {\n    if (true) {\nreturn 1;\n}\n}';
+  const document = makeDocument(text, {
+    uri: { scheme: 'file', fsPath: 'file:///on-type.nrqba' }
+  });
+
+  const brace = provider.provideOnTypeFormattingEdits(document, { line: 3, character: 0 }, '}', {}, {});
+  assert.deepEqual(brace, [
+    { range: new Range(3, 0, 3, 1), newText: '    }' }
+  ]);
+  const newline = provider.provideOnTypeFormattingEdits(document, { line: 3, character: 0 }, '\n', {}, {});
+  assert.deepEqual(newline, brace);
+
+  const inner = provider.provideOnTypeFormattingEdits(document, { line: 2, character: 0 }, '}', {}, {});
+  assert.equal(inner.length, 1);
+  assert.deepEqual(inner[0].range, new Range(2, 0, 2, 9));
+  assert.equal(inner[0].newText, '        return 1;');
+
+  assert.deepEqual(
+    provider.provideOnTypeFormattingEdits(document, { line: 3, character: 0 }, ';', {}, {}),
+    []
+  );
+  assert.deepEqual(
+    provider.provideOnTypeFormattingEdits(document, { line: 3, character: 0 }, 'x', {}, {}),
+    []
+  );
+  assert.deepEqual(
+    provider.provideOnTypeFormattingEdits(
+      makeDocument(text, { languageId: 'plaintext' }),
+      { line: 3, character: 0 },
+      '}',
+      {},
+      {}
+    ),
+    []
+  );
+  assert.deepEqual(
+    provider.provideOnTypeFormattingEdits(
+      makeDocument('module m;\nint function f() {\nreturn 1;\n'),
+      { line: 2, character: 0 },
+      '\n',
+      {},
+      {}
+    ),
+    []
+  );
+
+  try {
+    configurationValues['format.useTabs'] = true;
+    assert.deepEqual(
+      provider.provideOnTypeFormattingEdits(document, { line: 3, character: 0 }, '}', {}, {}),
+      [{ range: new Range(3, 0, 3, 1), newText: '\t}' }]
+    );
+  } finally {
+    configurationValues['format.useTabs'] = false;
+  }
+});
+
+test('signature help provider returns verified signatures and honors boundaries', () => {
+  const registration = registrations.find((entry) => entry.type === 'signatureHelp');
+  assert.deepEqual(registration.metadata, {
+    triggerCharacters: ['(', ','],
+    retriggerCharacters: [',']
+  });
+  const provider = registration.provider;
+  const lines = SHOWCASE_TEXT.split('\n');
+  const document = makeDocument(SHOWCASE_TEXT, {
+    uri: { scheme: 'file', fsPath: 'file:///signature.nrqba' }
+  });
+
+  const combineLine = 34;
+  const combineCharacter = lines[combineLine].indexOf('combine(10, ') + 'combine(10, '.length;
+  const help = provider.provideSignatureHelp(document, {
+    line: combineLine,
+    character: combineCharacter
+  });
+  assert.ok(help instanceof SignatureHelp);
+  assert.equal(help.activeSignature, 0);
+  assert.equal(help.activeParameter, 1);
+  assert.equal(help.signatures.length, 1);
+  assert.ok(help.signatures[0] instanceof SignatureInformation);
+  assert.equal(help.signatures[0].label, 'int function combine(int left, int right)');
+  assert.equal(help.signatures[0].documentation, undefined);
+  assert.ok(help.signatures[0].parameters.every((parameter) => parameter instanceof ParameterInformation));
+  assert.deepEqual(
+    help.signatures[0].parameters.map((parameter) => parameter.label),
+    ['int left', 'int right']
+  );
+
+  const itemLine = 35;
+  const itemCharacter = lines[itemLine].indexOf('item.current(') + 'item.current('.length;
+  assert.equal(
+    provider.provideSignatureHelp(document, { line: itemLine, character: itemCharacter }),
+    undefined
+  );
+
+  const printText = 'module p;\nint function main() {\n    let int n = print(\n}\n';
+  const printLine = printText.split('\n')[2];
+  const printHelp = provider.provideSignatureHelp(
+    makeDocument(printText),
+    { line: 2, character: printLine.indexOf('print(') + 'print('.length }
+  );
+  assert.ok(printHelp);
+  assert.equal(printHelp.signatures[0].label, 'print(value);');
+  assert.equal(
+    printHelp.signatures[0].documentation,
+    'Built-in output function for scalars, booleans, characters and strings.'
+  );
+  assert.equal(printHelp.activeParameter, 0);
+
+  assert.equal(
+    provider.provideSignatureHelp(
+      makeDocument('let int x = print(\n', { languageId: 'plaintext' }),
+      { line: 0, character: 17 }
+    ),
+    undefined
+  );
+  assert.equal(
+    provider.provideSignatureHelp(document, { line: 0, character: 0 }),
+    undefined
+  );
+});
+
+test('folding and selection range providers follow real structure and invalidate on edits', () => {
+  const foldingProvider = registrations.find((entry) => entry.type === 'folding').provider;
+  const selectionProvider = registrations.find((entry) => entry.type === 'selectionRanges').provider;
+  const { buildSymbolIndex } = require('../src/symbolIndex');
+  const { chainForOffset } = require('../src/selectionRanges');
+  const document = makeDocument(SHOWCASE_TEXT, {
+    uri: { scheme: 'file', fsPath: 'file:///structure-ranges.nrqba' }
+  });
+
+  const ranges = foldingProvider.provideFoldingRanges(document);
+  assert.equal(ranges.length, 7);
+  assert.ok(ranges.every((range) => range instanceof FoldingRange));
+  assert.deepEqual(
+    ranges.map((range) => ({ start: range.start, end: range.end })),
+    [
+      { start: 2, end: 3 },
+      { start: 6, end: 18 },
+      { start: 10, end: 13 },
+      { start: 15, end: 17 },
+      { start: 20, end: 21 },
+      { start: 22, end: 30 },
+      { start: 32, end: 36 }
+    ]
+  );
+  assert.deepEqual(
+    foldingProvider.provideFoldingRanges(makeDocument(SHOWCASE_TEXT, { languageId: 'plaintext' })),
+    []
+  );
+
+  const lines = SHOWCASE_TEXT.split('\n');
+  const positions = [{ line: 0, character: 2 }, { line: 32, character: 4 }];
+  const selection = selectionProvider.provideSelectionRanges(document, positions);
+  assert.equal(selection.length, 2);
+  assert.ok(selection.every((node) => node instanceof SelectionRange));
+
+  const index = buildSymbolIndex(SHOWCASE_TEXT);
+  const chainToRanges = (node) => {
+    const collected = [];
+    for (let cursor = node; cursor; cursor = cursor.parent) {
+      assert.ok(cursor.range instanceof Range);
+      collected.push({
+        start: { line: cursor.range.start.line, character: cursor.range.start.character },
+        end: { line: cursor.range.end.line, character: cursor.range.end.character }
+      });
+    }
+    return collected;
+  };
+  const offsets = [0, 0];
+  for (const position of positions) {
+    let offset = 0;
+    for (let line = 0; line < position.line; line += 1) {
+      offset += lines[line].length + 1;
+    }
+    offset += position.character;
+    offsets[position === positions[0] ? 0 : 1] = offset;
+  }
+  assert.deepEqual(chainToRanges(selection[0]), chainForOffset(index, offsets[0]));
+  assert.deepEqual(chainToRanges(selection[1]), chainForOffset(index, offsets[1]));
+  assert.deepEqual(chainToRanges(selection[1]).at(-1), {
+    start: { line: 0, character: 0 },
+    end: { line: lines.length - 1, character: lines[lines.length - 1].length }
+  });
+
+  assert.deepEqual(selectionProvider.provideSelectionRanges(document, []), []);
+  assert.deepEqual(
+    selectionProvider.provideSelectionRanges(makeDocument(SHOWCASE_TEXT, { languageId: 'plaintext' }), positions),
+    []
+  );
+  assert.deepEqual(selectionProvider.provideSelectionRanges(document, undefined), []);
+
+  const malformed = fs.readFileSync(path.join(EDITOR_FIXTURE_DIR, 'editor_malformed.nrqba'), 'utf8');
+  const malformedDoc = makeDocument(malformed);
+  const malformedFolding = foldingProvider.provideFoldingRanges(malformedDoc);
+  const malformedLineCount = malformed.split('\n').length;
+  for (const range of malformedFolding) {
+    assert.ok(range.start >= 0 && range.end > range.start && range.end < malformedLineCount);
+  }
+  const malformedSelection = selectionProvider.provideSelectionRanges(malformedDoc, [
+    { line: 0, character: 0 },
+    { line: malformedLineCount - 1, character: 0 }
+  ]);
+  assert.equal(malformedSelection.length, 2);
+  assert.ok(malformedSelection.every((node) => node instanceof SelectionRange));
+
+  const uri = { scheme: 'file', fsPath: 'file:///structure-ranges-versioned.nrqba' };
+  const versioned = makeVersionedDocument(SHOWCASE_TEXT, { uri });
+  try {
+    workspaceHandlers.open(versioned);
+    assert.equal(foldingProvider.provideFoldingRanges(versioned).length, 7);
+    versioned.replaceText('module m;\nint function f() {\n    return 1;\n}\n');
+    workspaceHandlers.change({ document: versioned });
+    assert.deepEqual(
+      foldingProvider.provideFoldingRanges(versioned).map((range) => ({ start: range.start, end: range.end })),
+      [{ start: 1, end: 3 }]
+    );
+    const changedSelection = selectionProvider.provideSelectionRanges(versioned, [
+      { line: 2, character: 5 }
+    ]);
+    assert.equal(changedSelection.length, 1);
+    assert.deepEqual(chainToRanges(changedSelection[0]).at(-1), {
+      start: { line: 0, character: 0 },
+      end: { line: 4, character: 0 }
+    });
+  } finally {
+    workspaceHandlers.close(versioned);
+  }
+  assert.equal(hasCachedDocument(versioned), false);
+});
+
+test('completion provider offers scope-aware locals, generics, self and type members', () => {
+  const provider = registrations.find((entry) => entry.type === 'completion').provider;
+  const lines = [
+    'module completion_scope;',
+    'struct Box<T> {',
+    '    public T value;',
+    '    public T function get() {',
+    '        let T copy = self.value;',
+    '        return copy;',
+    '    }',
+    '}',
+    'int function main() {',
+    '    let Box<int> box = Box { value: 1 };',
+    '    let '
+  ];
+  const text = lines.join('\n');
+  const document = makeDocument(text);
+
+  const typeItems = provider.provideCompletionItems(document, { line: 10, character: 8 });
+  const typeLabels = typeItems.map((item) => item.label);
+  assert.ok(typeLabels.includes('Box'));
+  assert.ok(typeLabels.includes('int'));
+  assert.ok(!typeLabels.includes('function'));
+  assert.equal(typeItems.find((item) => item.label === 'Box').kind, CompletionItemKind.TypeParameter);
+  assert.ok(!typeLabels.includes('T'), 'generic parameter is out of scope in main');
+  assert.equal(new Set(typeLabels).size, typeLabels.length);
+
+  const genericItems = provider.provideCompletionItems(document, {
+    line: 4,
+    character: '        let '.length
+  });
+  const genericT = genericItems.find((item) => item.label === 'T');
+  assert.ok(genericT);
+  assert.equal(genericT.kind, CompletionItemKind.TypeParameter);
+  assert.equal(genericT.detail, 'generic parameter');
+  assert.ok(genericItems.some((item) => item.label === 'Box'));
+  assert.ok(!genericItems.some((item) => item.label === 'function'));
+
+  const selfItems = provider.provideCompletionItems(document, {
+    line: 4,
+    character: lines[4].indexOf('self.') + 'self.'.length
+  });
+  const valueItem = selfItems.find((item) => item.label === 'value');
+  const getItem = selfItems.find((item) => item.label === 'get');
+  assert.ok(valueItem);
+  assert.ok(getItem);
+  assert.equal(valueItem.kind, CompletionItemKind.Field);
+  assert.equal(getItem.kind, CompletionItemKind.Method);
+
+  const localItems = provider.provideCompletionItems(document, {
+    line: 5,
+    character: '        return '.length
+  });
+  const localLabels = localItems.map((item) => item.label);
+  assert.ok(localLabels.includes('copy'));
+  assert.ok(localLabels.includes('T'));
+  assert.ok(localLabels.includes('value'));
+  assert.equal(localItems.find((item) => item.label === 'copy').kind, CompletionItemKind.Variable);
+  assert.equal(new Set(localLabels).size, localLabels.length);
+
+  const qualifiedLines = lines.slice();
+  qualifiedLines[10] = '    let Box<int> item = Box.';
+  const qualifiedText = qualifiedLines.join('\n');
+  const qualifiedDoc = makeDocument(qualifiedText);
+  const qualifiedLine = qualifiedLines[10];
+  const qualifiedItems = provider.provideCompletionItems(qualifiedDoc, {
+    line: 10,
+    character: qualifiedLine.length
+  });
+  assert.deepEqual(qualifiedItems.map((item) => item.label).sort(), ['get', 'value']);
+  assert.equal(qualifiedItems.find((item) => item.label === 'value').kind, CompletionItemKind.Field);
+  assert.equal(qualifiedItems.find((item) => item.label === 'get').kind, CompletionItemKind.Method);
+});
+
+test('hover and definition providers resolve local, generic, parameter and self names', () => {
+  const hoverProvider = registrations.find((entry) => entry.type === 'hover').provider;
+  const definitionProvider = registrations.find((entry) => entry.type === 'definition').provider;
+  const lines = [
+    'module completion_scope;',
+    'struct Box<T> {',
+    '    public T value;',
+    '    public T function get() {',
+    '        let T copy = self.value;',
+    '        return copy;',
+    '    }',
+    '}'
+  ];
+  const text = lines.join('\n');
+  const document = makeDocument(text, {
+    uri: { scheme: 'file', fsPath: 'file:///local-navigation.nrqba' }
+  });
+
+  const copyCharacter = lines[5].indexOf('copy') + 1;
+  const copyHover = hoverProvider.provideHover(document, { line: 5, character: copyCharacter });
+  assert.ok(copyHover);
+  assert.match(copyHover.contents.value, /^\*\*copy\*\* - `let` binding/);
+  assert.match(copyHover.contents.value, /```\nlet\n```/);
+  assert.deepEqual(copyHover.range, new Range(5, 15, 5, 19));
+  assert.equal(copyHover.contents.value.includes('\u2014'), false);
+
+  const genericHover = hoverProvider.provideHover(document, {
+    line: 2,
+    character: lines[2].indexOf('T')
+  });
+  assert.ok(genericHover);
+  assert.equal(genericHover.contents.value, '**T** - type parameter');
+  assert.deepEqual(genericHover.range, new Range(2, 11, 2, 12));
+
+  const valueCharacter = lines[4].indexOf('self.') + 'self.'.length + 1;
+  const valueHover = hoverProvider.provideHover(document, { line: 4, character: valueCharacter });
+  assert.ok(valueHover);
+  assert.match(valueHover.contents.value, /^\*\*value\*\* - field of `Box`/);
+  assert.match(valueHover.contents.value, /```\npublic T value\n```/);
+  assert.deepEqual(valueHover.range, new Range(4, 26, 4, 31));
+
+  const copyDefinition = definitionProvider.provideDefinition(document, {
+    line: 5,
+    character: copyCharacter
+  });
+  assert.ok(copyDefinition);
+  assert.equal(copyDefinition.uri, document.uri);
+  assert.deepEqual(copyDefinition.range, new Range(4, 14, 4, 18));
+
+  const genericDefinition = definitionProvider.provideDefinition(document, {
+    line: 2,
+    character: lines[2].indexOf('T')
+  });
+  assert.ok(genericDefinition);
+  assert.equal(genericDefinition.uri, document.uri);
+  assert.deepEqual(genericDefinition.range, new Range(1, 11, 1, 12));
+
+  const valueDefinition = definitionProvider.provideDefinition(document, {
+    line: 4,
+    character: valueCharacter
+  });
+  assert.ok(valueDefinition);
+  assert.deepEqual(valueDefinition.range, new Range(2, 13, 2, 18));
+
+  const paramText = 'module p;\nint function add(int a, int b) { return a + b; }';
+  const paramLines = paramText.split('\n');
+  const paramDocument = makeDocument(paramText, {
+    uri: { scheme: 'file', fsPath: 'file:///param-navigation.nrqba' }
+  });
+  const paramCharacter = paramLines[1].indexOf('return a') + 'return '.length;
+  const paramHover = hoverProvider.provideHover(paramDocument, { line: 1, character: paramCharacter });
+  assert.ok(paramHover);
+  assert.match(paramHover.contents.value, /^\*\*a\*\* - parameter/);
+  assert.match(paramHover.contents.value, /```\nint a\n```/);
+  assert.deepEqual(paramHover.range, new Range(1, 40, 1, 41));
+
+  const paramDefinition = definitionProvider.provideDefinition(paramDocument, {
+    line: 1,
+    character: paramCharacter
+  });
+  assert.ok(paramDefinition);
+  assert.deepEqual(paramDefinition.range, new Range(1, 21, 1, 22));
+
+  assert.equal(
+    hoverProvider.provideHover(makeDocument('zzz;'), { line: 0, character: 1 }),
+    undefined
+  );
+  assert.equal(
+    definitionProvider.provideDefinition(document, { line: 0, character: 0 }),
+    undefined
+  );
+  assert.equal(
+    definitionProvider.provideDefinition(document, { line: 5, character: lines[5].length - 1 }),
+    undefined
+  );
+  assert.equal(
+    hoverProvider.provideHover(
+      makeDocument(text, { languageId: 'plaintext' }),
+      { line: 5, character: copyCharacter }
+    ),
+    undefined
+  );
+  assert.equal(
+    definitionProvider.provideDefinition(
+      makeDocument(text, { languageId: 'plaintext' }),
+      { line: 5, character: copyCharacter }
+    ),
+    undefined
+  );
+});
+
 test('code actions follow live diagnostic setting changes without stale results', () => {
   const provider = registrations.find((entry) => entry.type === 'codeActions').provider;
   const uri = { scheme: 'file', fsPath: 'file:///quickfix-config.nrqba' };
