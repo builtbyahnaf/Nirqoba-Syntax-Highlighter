@@ -8,6 +8,7 @@ const {
   makeDiagnostic,
   related,
   isAngleCloseRun,
+  getTokenFacts,
   collectVisibilityContext
 } = require('./diagnosticShared');
 
@@ -99,9 +100,8 @@ function hasUnclosedGenericBefore(index, openToken) {
 function diagnoseComments(index) {
   const diagnostics = [];
 
-  for (const token of index.tokens) {
+  for (const token of getTokenFacts(index).commentTokens) {
     if (
-      token.type !== 'comment' ||
       !token.value.startsWith('/*') ||
       (token.value.length >= 4 && token.value.endsWith('*/'))
     ) {
@@ -121,17 +121,10 @@ function diagnoseDelimiters(index) {
   const recoveredClosers = new Map();
   let mismatchReported = false;
 
-  for (const token of index.codeTokens) {
-    if (token.type !== 'punctuation') {
-      continue;
-    }
-
+  for (const cursor of getTokenFacts(index).bracketIndices) {
+    const token = index.codeTokens[cursor];
     if (CLOSER_FOR[token.value]) {
       stack.push(token);
-      continue;
-    }
-
-    if (!OPENER_FOR[token.value]) {
       continue;
     }
 
@@ -218,10 +211,7 @@ function isTerminatedLiteral(value, quote) {
 function diagnoseLiterals(index) {
   const diagnostics = [];
 
-  for (const token of index.tokens) {
-    if (token.type !== 'string' && token.type !== 'char') {
-      continue;
-    }
+  for (const token of getTokenFacts(index).literalTokens) {
     const quote = token.value[0];
     if (isTerminatedLiteral(token.value, quote)) {
       continue;
@@ -242,12 +232,8 @@ function diagnoseLiterals(index) {
 function diagnoseDeclarations(index) {
   const diagnostics = [];
 
-  for (let cursor = 0; cursor < index.codeTokens.length; cursor += 1) {
+  for (const cursor of getTokenFacts(index).declarationKeywords) {
     const token = index.codeTokens[cursor];
-    if (token.type !== 'keyword' || !DECLARATION_KEYWORDS.has(token.value)) {
-      continue;
-    }
-
     const previous = index.codeTokens[cursor - 1];
     if (previous && (previous.value === '@' || previous.value === '.' || previous.value === '::')) {
       continue;
@@ -401,11 +387,8 @@ function genericTargetLabel(record) {
 
 function diagnoseReservedTraits(index) {
   const diagnostics = [];
-  for (let cursor = 0; cursor < index.codeTokens.length; cursor += 1) {
+  for (const cursor of getTokenFacts(index).traitKeywords) {
     const token = index.codeTokens[cursor];
-    if (token.type !== 'keyword' || token.value !== 'trait') {
-      continue;
-    }
     const previous = index.codeTokens[cursor - 1];
     if (previous && (previous.value === '.' || previous.value === '::')) {
       continue;
@@ -720,9 +703,9 @@ function diagnoseFunctionSignatures(index) {
 
 function diagnoseRegisterPlacement(index) {
   const diagnostics = [];
-  for (let cursor = 0; cursor < index.codeTokens.length; cursor += 1) {
+  for (const cursor of getTokenFacts(index).registerKeywords) {
     const token = index.codeTokens[cursor];
-    if (token.type !== 'keyword' || token.value !== 'register' || isMemberAccess(index, cursor)) {
+    if (isMemberAccess(index, cursor)) {
       continue;
     }
     const next = index.codeTokens[cursor + 1];
@@ -745,9 +728,9 @@ function diagnoseRegisterPlacement(index) {
 
 function diagnoseMutPlacement(index) {
   const diagnostics = [];
-  for (let cursor = 0; cursor < index.codeTokens.length; cursor += 1) {
+  for (const cursor of getTokenFacts(index).mutKeywords) {
     const token = index.codeTokens[cursor];
-    if (token.type !== 'keyword' || token.value !== 'mut' || isMemberAccess(index, cursor)) {
+    if (isMemberAccess(index, cursor)) {
       continue;
     }
     const previous = index.codeTokens[cursor - 1];
@@ -779,9 +762,9 @@ function isArrayViewStart(index, cursor) {
 
 function diagnoseBorrowQualifiers(index) {
   const diagnostics = [];
-  for (let cursor = 0; cursor < index.codeTokens.length; cursor += 1) {
+  for (const cursor of getTokenFacts(index).borrowKeywords) {
     const token = index.codeTokens[cursor];
-    if (token.type !== 'keyword' || token.value !== 'borrow' || isMemberAccess(index, cursor)) {
+    if (isMemberAccess(index, cursor)) {
       continue;
     }
     let nextCursor = cursor + 1;
@@ -827,10 +810,14 @@ function diagnoseOwnershipCombinations(index) {
   const diagnostics = [];
   const tokens = index.codeTokens;
   const isFamily = (token) => token && token.type === 'keyword' && OWNERSHIP_QUALIFIERS.has(token.value);
+  let skipUntil = -1;
 
-  for (let cursor = 0; cursor < tokens.length; cursor += 1) {
+  for (const cursor of getTokenFacts(index).ownershipKeywords) {
+    if (cursor < skipUntil) {
+      continue;
+    }
     const token = tokens[cursor];
-    if (!isFamily(token) || isMemberAccess(index, cursor)) {
+    if (isMemberAccess(index, cursor)) {
       continue;
     }
     const next = tokens[cursor + 1];
@@ -855,7 +842,7 @@ function diagnoseOwnershipCombinations(index) {
         ]
       )
     );
-    cursor += next.value === 'ptr' ? 2 : 1;
+    skipUntil = cursor + (next.value === 'ptr' ? 3 : 2);
   }
 
   return diagnostics;

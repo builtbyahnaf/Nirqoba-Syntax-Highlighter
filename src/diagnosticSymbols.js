@@ -9,7 +9,8 @@ const {
   rangeOfToken,
   makeDiagnostic,
   related,
-  isAngleCloseRun
+  isAngleCloseRun,
+  getTokenFacts
 } = require('./diagnosticShared');
 const { diagnoseDeclarationRules } = require('./diagnosticDeclarations');
 
@@ -78,11 +79,7 @@ function findHeaderEnd(index, start) {
 function diagnoseImpls(index) {
   const diagnostics = [];
 
-  for (let cursor = 0; cursor < index.codeTokens.length; cursor += 1) {
-    if (index.codeTokens[cursor].value !== 'impl') {
-      continue;
-    }
-
+  for (const cursor of getTokenFacts(index).implKeywords) {
     const end = findHeaderEnd(index, cursor);
     if (end === -1) {
       continue;
@@ -237,10 +234,8 @@ function diagnoseSelf(index) {
   const diagnostics = [];
   const reportedScopes = new Set();
 
-  for (const token of index.codeTokens) {
-    if (token.value !== 'self') {
-      continue;
-    }
+  for (const cursor of getTokenFacts(index).selfKeywords) {
+    const token = index.codeTokens[cursor];
     const scope = scopeAt(index, token.start);
     if (selfScopeIsInMethod(scope)) {
       continue;

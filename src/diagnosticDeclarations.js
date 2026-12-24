@@ -5,7 +5,7 @@ const {
   makeDiagnostic,
   related,
   isAngleCloseRun,
-  statementBounds,
+  getTokenFacts,
   collectVisibilityContext
 } = require('./diagnosticShared');
 
@@ -41,11 +41,10 @@ function diagnoseVisibilityMisuse(index) {
     if (context.allowed) {
       continue;
     }
-    const bounds = statementBounds(index, context.tokenIndex);
-    if (reportedSegments.has(bounds.start)) {
+    if (reportedSegments.has(context.statementStart)) {
       continue;
     }
-    reportedSegments.add(bounds.start);
+    reportedSegments.add(context.statementStart);
     diagnostics.push(
       makeDiagnostic(
         'NRQ2014',
@@ -218,22 +217,14 @@ function diagnoseRequiredMethodBodies(index) {
 
 function diagnoseModuleAndImports(index) {
   const diagnostics = [];
-  let braceDepth = 0;
+  const facts = getTokenFacts(index);
+  const tokens = index.codeTokens;
   let firstModuleToken;
   let firstDeclarationToken;
 
-  for (const token of index.codeTokens) {
-    if (token.value === '{') {
-      braceDepth += 1;
-      continue;
-    }
-    if (token.value === '}') {
-      braceDepth = Math.max(0, braceDepth - 1);
-      continue;
-    }
-    if (token.type !== 'keyword') {
-      continue;
-    }
+  for (const tokenIndex of facts.moduleRuleKeywords) {
+    const token = tokens[tokenIndex];
+    const braceDepth = facts.depthBefore[tokenIndex];
     if (token.value !== 'module' && token.value !== 'import') {
       if (braceDepth === 0 && TOP_LEVEL_DECLARATION_KEYWORDS.has(token.value)) {
         if (!firstDeclarationToken) {
@@ -243,8 +234,7 @@ function diagnoseModuleAndImports(index) {
       continue;
     }
 
-    const tokenIndex = index.tokenIndexByStart.get(token.start);
-    const previous = tokenIndex === undefined ? undefined : index.codeTokens[tokenIndex - 1];
+    const previous = tokens[tokenIndex - 1];
     if (previous && (previous.value === '.' || previous.value === '::')) {
       continue;
     }
