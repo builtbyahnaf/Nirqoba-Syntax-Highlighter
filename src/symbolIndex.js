@@ -448,16 +448,16 @@ function collectTypeContexts(index, localDeclarations) {
     }
   }
 
-  for (let index = 0; index < tokens.length; index += 1) {
-    const token = tokens[index];
+  for (let position = 0; position < tokens.length; position += 1) {
+    const token = tokens[position];
 
-    if ((token.value === 'as' && !isImportAlias(tokens, index)) || token.value === '->') {
-      markTypePath(tokens, starts, index + 1);
-    } else if (token.value === 'sizeof' && tokens[index + 1] && tokens[index + 1].value === '(') {
-      markIdentifiers(tokens, starts, index + 2, closingIndex(index, index + 1) - 1);
+    if ((token.value === 'as' && !isImportAlias(tokens, position)) || token.value === '->') {
+      markTypePath(tokens, starts, position + 1);
+    } else if (token.value === 'sizeof' && tokens[position + 1] && tokens[position + 1].value === '(') {
+      markIdentifiers(tokens, starts, position + 2, closingIndex(index, position + 1) - 1);
     } else if (token.value === 'where') {
       let colonIndex = -1;
-      for (let cursor = index + 1; cursor < tokens.length; cursor += 1) {
+      for (let cursor = position + 1; cursor < tokens.length; cursor += 1) {
         if (tokens[cursor].value === ':') {
           colonIndex = cursor;
           break;
@@ -472,13 +472,13 @@ function collectTypeContexts(index, localDeclarations) {
     }
   }
 
-  for (let index = 0; index < tokens.length; index += 1) {
-    const token = tokens[index];
+  for (let position = 0; position < tokens.length; position += 1) {
+    const token = tokens[position];
     if (token.value === 'let' || token.value === 'var' || token.value === 'const') {
-      const endIndex = statementEnd(tokens, index + 1);
+      const endIndex = statementEnd(tokens, position + 1);
       let equalsIndex = -1;
       let depth = 0;
-      for (let cursor = index + 1; cursor < endIndex; cursor += 1) {
+      for (let cursor = position + 1; cursor < endIndex; cursor += 1) {
         if (tokens[cursor].value === '=' && depth === 0) {
           equalsIndex = cursor;
           break;
@@ -487,19 +487,19 @@ function collectTypeContexts(index, localDeclarations) {
       }
       const nameEnd = equalsIndex === -1 ? endIndex : equalsIndex;
       let nameIndex = -1;
-      for (let cursor = nameEnd - 1; cursor > index; cursor -= 1) {
+      for (let cursor = nameEnd - 1; cursor > position; cursor -= 1) {
         if (tokens[cursor].type === 'identifier') {
           nameIndex = cursor;
           break;
         }
       }
       if (nameIndex !== -1) {
-        markIdentifiers(tokens, starts, index + 1, nameIndex - 1);
+        markIdentifiers(tokens, starts, position + 1, nameIndex - 1);
         localDeclarations.push({ offset: token.start, name: tokens[nameIndex].value });
       }
     }
 
-    if (token.type === 'identifier' && tokens[index + 1] && tokens[index + 1].value === '{') {
+    if (token.type === 'identifier' && tokens[position + 1] && tokens[position + 1].value === '{') {
       starts.add(token.start);
     }
   }

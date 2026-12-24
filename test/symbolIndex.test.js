@@ -459,6 +459,22 @@ test('multiline declarations, nested generics and malformed input stay conservat
   assert.equal(references(text, 'Box', 0, true, index).ranges.length, 2);
 });
 
+test('sizeof type arguments resolve without crashing', () => {
+  const text = [
+    'module sizing;',
+    'struct Point { public int x; public int y; }',
+    'int function main() {',
+    '    return sizeof(Point) + sizeof(list.List<Point>);',
+    '}'
+  ].join('\n');
+
+  assert.doesNotThrow(() => buildSymbolIndex(text));
+  const index = indexOf(text);
+  assert.equal(definition(text, 'Point', 0, index).record.name, 'Point');
+  assert.ok(index.typeContexts.has(offsetOf(text, 'Point', 1)));
+  assert.ok(index.typeContexts.has(offsetOf(text, 'List', 0)));
+});
+
 test('large and deeply nested documents produce an index without duplicates', () => {
   const lines = ['module large;'];
   for (let index = 0; index < 120; index += 1) {
