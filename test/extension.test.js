@@ -1031,6 +1031,59 @@ test('code action provider returns actions for multiple diagnostics and falls ba
   workspaceHandlers.close(document);
 });
 
+test('code action provider filters context diagnostics to the requested range', () => {
+  const provider = registrations.find((entry) => entry.type === 'codeActions').provider;
+  const uri = { scheme: 'file', fsPath: 'file:///quickfix-range.nrqba' };
+  const text = [
+    'module app;',
+    'public public int function value() { return 1; }',
+    'owned shared ptr int p = nullptr;'
+  ].join('\n');
+  const document = makeDocument(text, { uri });
+
+  workspaceHandlers.open(document);
+  const published = diagnosticCollection.states.get(uri);
+  assert.deepEqual(published.map((diagnostic) => diagnostic.code), ['NRQ1009', 'NRQ1017']);
+  const [visibilityDiagnostic, ownershipDiagnostic] = published;
+  assert.ok(visibilityDiagnostic.range.start.line !== ownershipDiagnostic.range.start.line);
+
+  const firstOnly = provider.provideCodeActions(
+    document,
+    visibilityDiagnostic.range,
+    { diagnostics: published }
+  );
+  assert.deepEqual(firstOnly.map((action) => action.title), [
+    "Remove duplicate visibility modifier 'public'"
+  ]);
+  assert.deepEqual(firstOnly[0].diagnostics, [visibilityDiagnostic]);
+
+  const secondOnly = provider.provideCodeActions(
+    document,
+    ownershipDiagnostic.range,
+    { diagnostics: published }
+  );
+  assert.deepEqual(secondOnly.map((action) => action.title), [
+    "Remove conflicting ownership qualifier 'shared'"
+  ]);
+  assert.deepEqual(secondOnly[0].diagnostics, [ownershipDiagnostic]);
+
+  const outside = provider.provideCodeActions(document, new Range(0, 0, 0, 6), {
+    diagnostics: published
+  });
+  assert.deepEqual(outside, []);
+
+  const partial = provider.provideCodeActions(
+    document,
+    new Range(1, 0, 1, 10),
+    { diagnostics: published }
+  );
+  assert.deepEqual(partial.map((action) => action.title), [
+    "Remove duplicate visibility modifier 'public'"
+  ]);
+
+  workspaceHandlers.close(document);
+});
+
 test('code action provider skips non-Nirqoba, disabled and unsupported diagnostics', () => {
   const provider = registrations.find((entry) => entry.type === 'codeActions').provider;
   const other = makeDocument('module app;\npublic public int x = 1;', {
