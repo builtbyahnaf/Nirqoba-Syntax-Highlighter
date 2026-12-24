@@ -18,7 +18,6 @@ const {
   selfMemberAt
 } = require('./symbolIndex');
 const {
-  peekDocumentAnalysis,
   getDocumentAnalysis,
   getDocumentDiagnostics,
   invalidateDocument
@@ -293,13 +292,12 @@ class NirqobaCompletionProvider {
     }
 
     const lineText = document.lineAt(position.line).text;
-    const cached = peekDocumentAnalysis(document);
+    const index = getDocumentAnalysis(document).index;
     const hasOffsetAt = typeof document.offsetAt === 'function';
-    const text = cached && hasOffsetAt ? '' : document.getText();
+    const text = hasOffsetAt ? '' : document.getText();
     const offset = hasOffsetAt
       ? document.offsetAt(position)
       : offsetAtPosition(text, position.line, position.character);
-    const index = cached ? cached.index : undefined;
     const context = getCompletionContext(text, lineText, position.character, offset, index);
 
     return completionEntriesForContext(context, text, index, offset).map(toCompletionItem);
