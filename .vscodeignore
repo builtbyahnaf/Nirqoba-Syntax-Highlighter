@@ -3,6 +3,7 @@
 .github/**
 .freebuff/**
 context/**
+docs/**
 test/**
 scripts/**
 AGENTS.md
