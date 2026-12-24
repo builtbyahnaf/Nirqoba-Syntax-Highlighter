@@ -90,9 +90,9 @@ jobs:
             "extension/snippets/nirqoba.json" \
             "extension/src/extension.js" \
             "extension/src/languageService.js" \
-            "extension/README.md" \
-            "extension/CHANGELOG.md" \
-            "extension/LICENSE"
+            "extension/readme.md" \
+            "extension/changelog.md" \
+            "extension/LICENSE.txt"
           do
             grep -qx "$required" vsix-contents.txt || { echo "Missing $required"; exit 1; }
           done
@@ -104,6 +104,7 @@ jobs:
             "extension/.github/" \
             "extension/.vscode-test/" \
             "extension/AGENTS.md" \
+            "extension/ARCHITECTURE.md" \
             "extension/package-lock.json"
           do
             if grep -q "^$forbidden" vsix-contents.txt; then
