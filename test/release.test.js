@@ -49,7 +49,8 @@ test('VSIX excludes development and report files', () => {
     '.github/**',
     '.vscode-test/**',
     'node_modules/**',
-    'package-lock.json'
+    'package-lock.json',
+    'ARCHITECTURE.md'
   ]) {
     assert.ok(ignored.includes(pattern), `${pattern} must be excluded from the VSIX`);
   }

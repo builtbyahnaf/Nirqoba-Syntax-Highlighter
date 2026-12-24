@@ -7,6 +7,7 @@ docs/**
 test/**
 scripts/**
 AGENTS.md
+ARCHITECTURE.md
 SYNTAX_GUIDELINES.md
 vulkan-reference.md
 win32-api-reference.md
