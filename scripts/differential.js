@@ -387,7 +387,7 @@ function buildSnapshot() {
 
 function main() {
   const mode = process.argv[2];
-  const target = process.argv[3] || path.join(root, 'test', 'snapshots', 'v0.5.0-differential.json');
+  const target = process.argv[3] || path.join(root, 'test', 'snapshots', 'v0.7.0-differential.json');
   const snapshot = buildSnapshot();
 
   if (mode === '--write') {
