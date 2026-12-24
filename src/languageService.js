@@ -9,6 +9,13 @@ const {
   findMemberDocumentation,
   memberEntries
 } = require('./languageData');
+const {
+  ensureStructure,
+  resolveLocalName,
+  resolveGenericName,
+  scopeContains
+} = require('./structure');
+const { scopeAt, selfContainer } = require('./symbolIndex');
 
 const CONTAINER_KINDS = new Set(['struct', 'class', 'interface', 'enum', 'impl']);
 
@@ -83,9 +90,35 @@ function memberCompletionEntries(container) {
     }));
 }
 
-function memberContext(receiver, text, offset, index) {
+function containerMemberEntries(children, containerName) {
+  return children
+    .filter((child) => child.kind === 'field' || child.kind === 'method')
+    .map((child) => ({
+      label: child.name,
+      kind: 'builtin',
+      detail: `${containerName} ${child.kind}`,
+      documentation: `${child.kind === 'field' ? 'Field' : 'Method'} of \`${containerName}\`.`,
+      category: 'member',
+      memberType: child.kind
+    }));
+}
+
+function memberContext(receiver, text, offset, index, receiverOffset) {
   if (receiver === 'self') {
-    const symbols = index ? index.symbols : parseSymbols(text);
+    if (index) {
+      const container = selfContainer(index, offset);
+      if (!container) {
+        return { kind: 'none' };
+      }
+      const members = [
+        ...containerMemberEntries(container.record.children || [], container.record.name),
+        ...(container.target && container.target !== container.record
+          ? containerMemberEntries(container.target.children || [], container.target.name)
+          : [])
+      ];
+      return { kind: 'members', members };
+    }
+    const symbols = parseSymbols(text);
     const container = enclosingContainer(symbols, offset);
     return container
       ? { kind: 'members', members: memberCompletionEntries(container) }
@@ -96,6 +129,27 @@ function memberContext(receiver, text, offset, index) {
     return { kind: 'members', members: memberEntries(receiver) };
   }
 
+  if (index && typeof receiverOffset === 'number') {
+    const local = resolveLocalName(index, receiver, receiverOffset);
+    if (local) {
+      return { kind: 'none' };
+    }
+    const record = index.records.find(
+      (candidate) =>
+        candidate.name === receiver &&
+        LOCAL_TYPE_KINDS.has(candidate.kind) &&
+        candidate.selection.startOffset <= receiverOffset
+    );
+    if (record) {
+      const container = selfContainer(index, receiverOffset);
+      const members = containerMemberEntries(record.children || [], record.name);
+      if (container && container.record && container.record.name === record.name) {
+        members.push(...containerMemberEntries(record.children || [], record.name));
+      }
+      return { kind: 'members', members };
+    }
+  }
+
   return { kind: 'none' };
 }
 
@@ -104,7 +158,7 @@ function getCompletionContext(text, lineText, character, offset = offsetAtPositi
 
   const receiverMatch = /([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*(?:[A-Za-z_][A-Za-z0-9_]*)?$/.exec(prefix);
   if (receiverMatch) {
-    return memberContext(receiverMatch[1], text, offset, index);
+    return memberContext(receiverMatch[1], text, offset, index, offset - (prefix.length - receiverMatch.index));
   }
 
   if (/\.\s*(?:[A-Za-z_][A-Za-z0-9_]*)?$/.test(prefix)) {
@@ -277,12 +331,116 @@ function importedModuleEntries(text, index = undefined) {
   return entries;
 }
 
-function completionEntriesForContext(context, text, index = undefined) {
+function localSymbolEntries(index, offset) {
+  if (!index || typeof offset !== 'number') {
+    return [];
+  }
+  const table = ensureStructure(index);
+  const referenceScope = scopeAt(index, offset);
+  const entries = [];
+
+  function addScope(scope) {
+    if (!scope) {
+      return;
+    }
+    for (const child of scope.children || []) {
+      if (child.kind === 'field' || child.kind === 'method') {
+        entries.push({
+          label: child.name,
+          kind: 'builtin',
+          detail: `${scope.name} ${child.kind}`,
+          documentation: `${child.kind === 'field' ? 'Field' : 'Method'} of \`${scope.name}\`.`,
+          category: 'member',
+          memberType: child.kind
+        });
+      }
+    }
+    for (const parameter of table.parameters) {
+      if (parameter.scope === scope && parameter.startOffset <= offset) {
+        entries.push({
+          label: parameter.name,
+          kind: 'variable',
+          detail: 'parameter in this scope',
+          documentation: 'Parameter declared in this scope.',
+          category: 'localBinding',
+          bindingKind: 'parameter'
+        });
+      }
+    }
+    for (const generic of table.generics) {
+      if (generic.scope === scope) {
+        entries.push({
+          label: generic.name,
+          kind: 'type',
+          detail: 'generic parameter',
+          documentation: 'Type parameter declared on this declaration.',
+          category: 'genericParameter'
+        });
+      }
+    }
+  }
+
+  let scope = referenceScope;
+  while (scope) {
+    addScope(scope);
+    scope = scope.parent;
+  }
+
+  for (const binding of table.bindings) {
+    if (binding.startOffset > offset) {
+      continue;
+    }
+    if (scopeContains(binding.scope, referenceScope)) {
+      entries.push({
+        label: binding.name,
+        kind: 'variable',
+        detail: `${binding.keyword} binding in this scope`,
+        documentation: `Local \`${binding.keyword}\` binding.`,
+        category: 'localBinding',
+        bindingKind: binding.keyword
+      });
+    }
+  }
+
+  for (const record of index.records) {
+    if (record.kind === 'function') {
+      entries.push({
+        label: record.name,
+        kind: 'builtin',
+        detail: 'function in this document',
+        documentation: `Local function \`${record.name}\`.`,
+        category: 'localFunction'
+      });
+    }
+  }
+
+  return entries;
+}
+
+function typeEntriesFor(index, offset) {
+  if (!index) {
+    return [];
+  }
+  const table = ensureStructure(index);
+  const referenceScope = scopeAt(index, offset);
+  const generics = table.generics
+    .filter((generic) => scopeContains(generic.scope, referenceScope))
+    .map((generic) => ({
+      label: generic.name,
+      kind: 'type',
+      detail: 'generic parameter',
+      documentation: 'Type parameter declared on this declaration.',
+      category: 'genericParameter'
+    }));
+  return [...localTypeEntries(undefined, index), ...generics];
+}
+
+function completionEntriesForContext(context, text, index = undefined, offset = undefined) {
   if (context.kind === 'none') {
     return [];
   }
   if (context.kind === 'types') {
-    return uniqueEntries([...entriesByKind('type'), ...localTypeEntries(text, index)]);
+    return uniqueEntries([...entriesByKind('type'), ...typeEntriesFor(index, offset), ...localTypeEntries(text, index)]);
   }
   if (context.kind === 'modules') {
     return uniqueEntries([...moduleEntries(), ...importedModuleEntries(text, index)]);
@@ -290,7 +448,7 @@ function completionEntriesForContext(context, text, index = undefined) {
   if (context.kind === 'members') {
     return uniqueEntries(context.members);
   }
-  return uniqueEntries(completionEntries());
+  return uniqueEntries([...completionEntries(), ...localSymbolEntries(index, offset)]);
 }
 
 function findDocumentationForLine(lineText, character) {
@@ -318,6 +476,7 @@ module.exports = {
   maskSource,
   completionEntries,
   completionEntriesForContext,
+  localSymbolEntries,
   localTypeEntries,
   importedModuleEntries,
   getCompletionContext,
