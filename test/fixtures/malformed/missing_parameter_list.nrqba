@@ -1,0 +1,3 @@
+module malformed_parameters;
+
+int function broken { return 0; }

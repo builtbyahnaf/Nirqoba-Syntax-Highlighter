@@ -1,0 +1,3 @@
+module malformed_parameter_segment;
+
+int function bad(, int x) { return x; }

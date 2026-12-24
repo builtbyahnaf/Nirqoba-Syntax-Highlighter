@@ -1,0 +1,5 @@
+module malformed_duplicate_generic;
+
+struct Box<T, T> {
+    public T value;
+}

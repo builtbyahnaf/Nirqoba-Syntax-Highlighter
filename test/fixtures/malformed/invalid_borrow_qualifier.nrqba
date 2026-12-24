@@ -1,0 +1,3 @@
+module malformed_borrow;
+
+void function read(borrow Game g) { }

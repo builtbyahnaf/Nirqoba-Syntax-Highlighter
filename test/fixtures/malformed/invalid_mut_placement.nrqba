@@ -1,0 +1,5 @@
+module malformed_mut;
+
+void function run() {
+    mut ptr int p = nullptr;
+}

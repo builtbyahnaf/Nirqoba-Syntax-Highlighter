@@ -1,0 +1,3 @@
+module malformed_visibility;
+
+public private int function value() { return 1; }

@@ -1,0 +1,5 @@
+module malformed_trait;
+
+trait Drawable {
+    string function draw();
+}

@@ -95,16 +95,31 @@ test('expanded fixtures build an index and outline without crashing', () => {
 
 test('malformed fixtures surface the expected diagnostic codes', () => {
   const expected = {
+    'conflicting_ownership.nrqba': ['NRQ1017'],
+    'conflicting_visibility.nrqba': ['NRQ1008'],
     'duplicate_declarations.nrqba': ['NRQ2001'],
+    'duplicate_generic_parameter.nrqba': ['NRQ1011'],
+    'duplicate_parameter.nrqba': ['NRQ1013'],
+    'duplicate_visibility.nrqba': ['NRQ1009'],
+    'empty_parameter_segment.nrqba': ['NRQ1012'],
+    'invalid_borrow_qualifier.nrqba': ['NRQ1016'],
+    'invalid_mut_placement.nrqba': ['NRQ1015'],
+    'invalid_register_placement.nrqba': ['NRQ1014'],
+    'malformed_generic_parameters.nrqba': ['NRQ1010'],
     'malformed_impl.nrqba': ['NRQ2002'],
     'mismatched_closer.nrqba': ['NRQ1003'],
     'missing_declaration_name.nrqba': ['NRQ1005'],
+    'missing_parameter_list.nrqba': ['NRQ1012'],
+    'reserved_trait.nrqba': ['NRQ1007'],
     'self_outside_method.nrqba': ['NRQ3001'],
     'type_alias_missing_equals.nrqba': ['NRQ2003'],
     'unclosed_generic.nrqba': ['NRQ1006'],
     'unclosed_struct.nrqba': ['NRQ1001'],
     'unexpected_closer.nrqba': ['NRQ1002'],
-    'unterminated_string.nrqba': ['NRQ1004']
+    'unterminated_string.nrqba': ['NRQ1004'],
+  };
+  const nonErrorSeverity = {
+    'duplicate_visibility.nrqba': 'information',
   };
 
   assert.deepEqual(malformedFixtures.map(({ name }) => name).sort(), Object.keys(expected).sort());
@@ -118,7 +133,11 @@ test('malformed fixtures surface the expected diagnostic codes', () => {
       );
     }
     for (const diagnostic of diagnostics) {
-      assert.equal(diagnostic.severity, 'error');
+      assert.ok(
+        expected[name].includes(diagnostic.code),
+        `${name} reported unexpected ${diagnostic.code}`
+      );
+      assert.equal(diagnostic.severity, nonErrorSeverity[name] || 'error');
       assert.ok(diagnostic.message.length > 0);
       assert.ok(diagnostic.range.start.line >= 0);
     }

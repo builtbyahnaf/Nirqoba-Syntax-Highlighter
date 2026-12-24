@@ -1,0 +1,3 @@
+module malformed_ownership;
+
+owned shared ptr int p = nullptr;
