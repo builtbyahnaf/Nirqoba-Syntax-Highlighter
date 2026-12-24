@@ -1,67 +1,58 @@
-# TODO — Audit Follow-ups
+# TODO – Audit Follow-ups
 
-Derived from `docs/STATUS.md` (audit of v0.6.0, 2026-12-24).
-Ordered by priority. IDs match the gaps in STATUS.md.
+Derived from `docs/STATUS.md` (v0.6.0 audit, updated for the 0.7.0 release).
+IDs match the gaps in `STATUS.md`.
 
----
+## P0 – Release readiness
 
-## P0 — Release polish (public Marketplace readiness)
+- [x] **A1 Icon** – Add `icon.png` (128×128) using the Nirqoba brand gradient and `"icon": "icon.png"` in `package.json`. Guarded by `test/release.test.js`.
+- [ ] **A2 Publisher** – Set `publisher` to the real Marketplace publisher ID (requires the external account / `vsce create-publisher`). Current value `nirqoba` is a documented local placeholder.
+- [x] **A3 Metadata** – Add `repository`, `bugs`, `homepage` URLs; drop `--allow-missing-repository` from the package script.
+- [x] **A4 CI** – Add `.github/workflows/ci.yml` running unit tests on Node 22/24, real Extension Host tests under `xvfb`, and VSIX packaging with required/forbidden content checks. No release automation, publishing or secrets. Remote run awaits an authorized push/PR.
+- [x] **A5 Tag** – Annotated local tag `v0.7.0` prepared at the release commit; not pushed.
+- [x] **A6 `.vscodeignore`** – Exclude `docs/**`, `ARCHITECTURE.md`, `.vscode-test/**` and development metadata; verify with the actual VSIX and CI checks.
+- [x] Rebuild final VSIX, inspect contents, install in an isolated VS Code profile and run installed-package smoke checks (activation, language, symbols, completion, hover, diagnostics lifecycle, snippets).
 
-- [ ] **A1 Icon** — Add `icon.png` (128×128) at repo root and `"icon": "icon.png"` in `package.json`.
-- [ ] **A2 Publisher** — Set `publisher` to the real Marketplace publisher ID (requires `vsce create-publisher` / Azure DevOps account).
-- [ ] **A3 Metadata** — Add `repository`, `bugs`, `homepage` URLs to `package.json`; drop `--allow-missing-repository` from the `package` script once present.
-- [ ] **A4 CI** — Add `.github/workflows/ci.yml`: `npm ci && npm test` on PR/push; `vsce package` artifact on tags.
-- [ ] **A5 Tag** — Create annotated tag `v0.6.0` at current HEAD (and document the tagging scheme in README/CHANGELOG).
-- [ ] **A6 `.vscodeignore`** — Add `docs/**` (and `context/**` already covered) so reports aren't packaged. Verify with `npx vsce ls --no-dependencies`.
-- [ ] Re-run `npm run package`, install VSIX in a clean VS Code profile, and repeat the manual smoke checklist from CHANGELOG 0.6.0 (diagnostics, definition, references, symbols, completion, hover, rename).
+## P1 – Coverage hardening (completed in 0.7.0)
 
----
+- [x] **B1 Ownership modifiers in grammar** – `manual`/`managed` ownership scopes, `managed<T>`/`manual<T>` memory types, `comptime`, `readonly`, `register` and `where` scopes; covered by scope tests.
+- [x] **B2 Qualified-call receivers in grammar** – Added `math3d`, `text_map`, `random`, `terminal`; chained type-qualified calls restricted to `random.Rng`, `terminal.Terminal`, `terminal.KeyEvent`, with a negative test for local receivers.
+- [x] **B3 Bundled data** – Added verified member/signature entries for `math3d`, `text_map`, `random`, `Rng`, `terminal`, `Terminal` and `KeyEvent`, plus their types; no APIs invented. Completion now has 151 entries / 27 modules / 126 member APIs.
+- [x] **B4 Snippets** – Added `closurefn`, `closure`, `genericfn`, `comptime`, `register`, `ownedptr`, `borrowptr`, `reprc`, `channel`, `propagate`, `try`, `impldrop`; total 38 prefixes, validated by unit tests and real Extension Host snippet insertion.
+- [x] **B7 Fixtures** – Expanded to 25 files (15 valid including a 1,627-line fixture, 10 malformed covering every diagnostic code) with diagnostics, indexing and scope assertions.
 
-## P1 — Coverage hardening (grammar, data, snippets)
+## P2 – Future diagnostics expansion (not part of 0.7.0)
 
-- [ ] **B1 Ownership modifiers in grammar**
-  - Highlight `managed` and `manual` in ownership positions (e.g. `managed`/`manual` before a type, pointer, or allocator-like token), matching Part 1.5/24 of `SYNTAX_GUIDELINES.md`.
-  - Add scope tests for `manual`, `managed`, `shared`, `out` in contextual positions.
-- [ ] **B2 Qualified-call receivers in grammar** — Extend the module receiver list with `math3d`, `text_map`, `random`, `terminal` (std) and decide whether to include bundled project libs (`win32`, `vulkan`, `audio`, `graphics`, `types`) or leave them unscoped by design. Add scope tests.
-- [ ] **B3 Bundled data** — Add `math3d`, `random`, `terminal`, `text_map` modules and verified member/signature entries to `src/languageData.js` (only from `SYNTAX_GUIDELINES.md`; invent nothing). Add completion/hover tests.
-- [ ] **B4 Snippets** — Add snippets for: closure (`fn` and `|x|` forms), generic function with `where` clause, `register` binding, `borrow ptr` param, `owned ptr`, `@repr(C)` struct, `Result`/`Option` handling, channel + `await`, `await for`, operator `impl`, `Drop` impl, label/goto. Keep bodies valid per syntax rules and let `test/snippets.test.js` verify balance/tokenization.
-- [ ] **B7 Fixtures** — Grow `test/fixtures/` with realistic files covering closures, generics + bounds, ownership/allocators, operators (`is`, `is not`, `?`, `**`, shifts), nested generics, `attempt` blocks, channels/streams. Tokenize all and add targeted scope assertions.
-
----
-
-## P2 — Diagnostics expansion (conservative, false-positive tested)
-
-- [ ] **B5 New structural checks** — Candidate rules that are locally provable without type info:
-  - missing `;` at end of a statement that requires one (after `);`, `];`, binding with initializer, `return expr`, etc.) — careful with `}`-terminated declarations and `match` expressions;
+- [ ] **B5 New structural checks** – Candidate rules that are locally provable without type information:
+  - missing `;` at end of a statement that requires one (careful with `}`-terminated declarations and `match` expressions);
   - `trait` used as a declaration (reserved keyword, compiler `NRQ3036`);
-  - `register` binding with `&` or captured by escaping closure;
-  - mixed/duplicate ownership modifiers in one declaration.
-- [ ] For every new code: add catalog entry in `diagnosticCatalog.js`, exact-range tests in `test/diagnostics.test.js`, update README diagnostic table and ARCHITECTURE pass list, and re-check the v0.5.0 differential snapshot policy (new codes may require updating the snapshot baseline intentionally).
-- [ ] Keep the "deliberately not reported" list in README in sync.
+  - `register` binding with `&` or captured by an escaping closure;
+  - mixed or duplicate ownership modifiers in one declaration.
+- [ ] For every new code: add catalog entry, exact-range tests, README/ARCHITECTURE updates, and intentionally refresh the differential baseline.
 
----
+## P3 – Tooling / optional work
 
-## P3 — Tooling and maintainability
+- [x] **C2 Test discovery** – `scripts/run-unit-tests.js` discovers every `test/*.test.js`, spawns `node --test`, and exits nonzero on failure. `npm test` / `npm run test:unit` use it.
+- [x] **C1 Extension Host tests** – `@vscode/test-electron` harness and 9-test suite covering providers, snippets, diagnostics lifecycle and cache behavior; passes locally in VS Code 1.146.0.
+- [ ] **C4 Optional settings** – Consider `contributes.configuration` toggles (diagnostics on/off, completion on/off) only if requested; no settings were added in 0.7.0.
+- [x] Update README/ARCHITECTURE/CHANGELOG and bump version to `0.7.0`.
 
-- [ ] **C2 Test discovery** — Change `scripts.test` to `node --test test/*.test.js` (or equivalent glob) so new test files are never silently skipped. Verify same 154 tests run.
-- [ ] **C1 Extension Host smoke test** — Add an automated Extension Host run (e.g. `@vscode/test-electron` script) that opens fixtures, activates, and asserts provider/diagnostic behavior against the real `vscode` API. Keep existing mock tests for speed.
-- [ ] **C4 Optional settings** — Consider `contributes.configuration` toggles (diagnostics on/off, completion on/off) only if requested; keep defaults identical.
-- [ ] Update README/ARCHITECTURE/CHANGELOG and version bump (minor) when P1/P2 land.
+## External / authorization-required steps
 
----
+- [ ] Push `main` and tag `v0.7.0`, then confirm the CI workflow is green on GitHub.
+- [ ] Publish to the VS Code Marketplace after supplying the real publisher identity and explicitly authorizing publication.
 
-## Explicitly out of scope (by design — do not treat as defects)
+## Explicitly out of scope (by design – do not treat as defects)
 
 - Language server / LSP, compiler invocation, network, background process, telemetry.
 - Formatter / code actions / semantic tokens / signature help / workspace symbols / cross-file or import resolution / type inference.
 - Incremental parsing (whole-document rebuild on edit is documented and benchmarked).
 - Block comment nesting, `record`/`union` constructs (not in language), rename of modules and impl blocks.
+- Complete compiler-equivalent diagnostics or a generated full standard-library table.
 
----
+## Definition of done (v0.7.0 local release)
 
-## Definition of done (v0.7.0 / public release)
-
-1. P0 complete; VSIX installed from a clean profile passes the manual smoke checklist.
-2. `npm test` green (including new B1–B5 tests) and `npx vsce ls --no-dependencies` contains only runtime assets, docs, and icon.
-3. README diagnostic table, feature list, and limitations match shipped behavior; CHANGELOG has a dated entry and version bumped.
-4. Git tag exists for the release and CI is green on `main`.
+1. P0 local items complete; final VSIX installed from an isolated profile passed installed-package smoke checks.
+2. `npm test` green (173/173), `npm run test:integration` green (9/9), and the VSIX contains only runtime assets, icon and standard package docs.
+3. README, ARCHITECTURE, STATUS, TODO and CHANGELOG match shipped behavior; version is `0.7.0`.
+4. Local annotated tag `v0.7.0` exists at the release commit. Remote push, remote CI confirmation and Marketplace publication remain external actions.
