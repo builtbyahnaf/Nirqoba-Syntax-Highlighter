@@ -17,6 +17,7 @@ const {
   getDocumentAnalysis,
   getDocumentDiagnostics
 } = require('../src/documentState');
+const { buildQuickFixes } = require('../src/quickFixes');
 
 function buildSource(units, options = {}) {
   const parts = ['module bench;', ''];
@@ -108,6 +109,79 @@ function buildNewRulesSource(units) {
   return parts.join('\n');
 }
 
+function buildAdversarialGenericsSource(units) {
+  const parts = ['module bench_adv_generics;', ''];
+  for (let index = 0; index < units; index += 1) {
+    parts.push(`struct Holder${index} {`);
+    parts.push('    public list.List<fn(int) -> int> callbacks;');
+    parts.push('    public fn(string, int) -> bool predicate;');
+    parts.push('}');
+    parts.push(
+      `int function apply_${index}<const F: fn(int, int) -> int>(int a, int b) { return F(a, b); }`
+    );
+    parts.push(
+      `void function use_${index}(fn(int) -> int cb) { let int value = cb(${index}); }`
+    );
+    parts.push('');
+  }
+  return parts.join('\n');
+}
+
+function buildAdversarialVisibilitySource(units) {
+  const parts = ['module bench_adv_visibility;', ''];
+  for (let index = 0; index < units; index += 1) {
+    parts.push(`class Node${index} {`);
+    parts.push('    private int count;');
+    parts.push('    protected int flags;');
+    parts.push('    public int field;');
+    parts.push('    public int function next() {');
+    parts.push('        let int a = self.register;');
+    parts.push('        let int b = self.mut;');
+    parts.push('        let int c = self.borrow;');
+    parts.push('        let int d = self.owned;');
+    parts.push('        return self.count + self.flags + self.field + a + b + c + d;');
+    parts.push('    }');
+    parts.push('}');
+    parts.push(`struct Record${index} {`);
+    parts.push('    public int value;');
+    parts.push('    private int hidden;');
+    parts.push('}');
+    parts.push('');
+  }
+  return parts.join('\n');
+}
+
+function buildAdversarialMalformedSource(units) {
+  const parts = ['module bench_adv_malformed;'];
+  for (let index = 0; index < units; index += 1) {
+    parts.push(`struct Broken${index} {`);
+    parts.push('    public int value;');
+    parts.push('    let string text = "unterminated;');
+    parts.push(`int function broken_${index}(int a, , int b) { return ([)]; }`);
+    parts.push(`owned borrow;`);
+    parts.push(`public impl<T Drop for List<T> {`);
+    parts.push(`trait Trait${index} { int function draw(); }`);
+  }
+  parts.push('/* unterminated block comment');
+  return parts.join('\n');
+}
+
+function buildAdversarialQuickFixSource(units) {
+  const parts = ['module bench_adv_quickfix;', ''];
+  for (let index = 0; index < units; index += 1) {
+    parts.push(`public public int function dup_${index}() { return 1; }`);
+    parts.push(`private public int function conflict_${index}() { return 1; }`);
+    parts.push(`trait Trait${index} { int function draw(); }`);
+    parts.push(`int function params_${index}(int value, , int other) { return value; }`);
+    parts.push(`int function missing_${index} { return 0; }`);
+    parts.push(`int function reg_${index}() { var register int x = 0; return x; }`);
+    parts.push(`owned shared ptr int p_${index} = nullptr;`);
+    parts.push(`void function nested_${index}() { public let int local = 0; }`);
+    parts.push('');
+  }
+  return parts.join('\n');
+}
+
 function measure(iterations, operation) {
   for (let index = 0; index < 2; index += 1) {
     operation();
@@ -128,6 +202,9 @@ function runCase(name, text, iterations) {
   const symbolMs = measure(iterations, () => diagnoseSymbols(index));
   const fullMs = measure(iterations, () => analyze(text, { documentId: `${name}.nrqba` }));
   const diagnostics = analyze(text, { documentId: `${name}.nrqba` });
+  const quickFixDiagnostics = diagnoseIndex(index);
+  const quickFixMs = measure(iterations, () => buildQuickFixes(index, quickFixDiagnostics));
+  const quickFixes = buildQuickFixes(index, quickFixDiagnostics).length;
 
   const categories = {
     duplicatesMs: measure(iterations, () => diagnoseDuplicates(index)),
@@ -153,12 +230,14 @@ function runCase(name, text, iterations) {
     tokens: index.tokens.length,
     records: index.records.length,
     diagnostics: diagnostics.length,
+    quickFixes,
     tokenizeMs,
     parseMs,
     indexMs,
     structuralMs,
     symbolMs,
     fullMs,
+    quickFixMs,
     categories,
     options
   };
@@ -225,6 +304,17 @@ const cases = [
 
 const results = cases.map(([name, text, iterations]) => runCase(name, text, iterations));
 
+const adversarialCases = [
+  ['adv-generics', buildAdversarialGenericsSource(120), 10, 2],
+  ['adv-visibility', buildAdversarialVisibilitySource(250), 10, 2],
+  ['adv-malformed', buildAdversarialMalformedSource(160), 10, 2],
+  ['adv-quickfix', buildAdversarialQuickFixSource(80), 10, 2]
+];
+const adversarialResults = adversarialCases.map(([name, text, iterations]) =>
+  runCase(name, text, iterations)
+);
+const allResults = [...results, ...adversarialResults];
+
 function printTable(columns, rows) {
   const values = rows.map((row) => row.map((cell) => String(cell)));
   const widths = columns.map((heading, index) =>
@@ -289,6 +379,38 @@ printTable(
     row.options.declarationOffMs.toFixed(3),
     row.options.referenceOffMs.toFixed(3),
     row.options.disabledMs.toFixed(4)
+  ])
+);
+
+console.log('');
+console.log('Adversarial cases (same columns as the first table; milliseconds)');
+printTable(
+  ['case', 'lines', 'bytes', 'tokens', 'records', 'diags', 'tokenize', 'parse', 'index', 'struct', 'symbol', 'full'],
+  adversarialResults.map((row) => [
+    row.name,
+    row.lines,
+    row.bytes,
+    row.tokens,
+    row.records,
+    row.diagnostics,
+    row.tokenizeMs.toFixed(2),
+    row.parseMs.toFixed(2),
+    row.indexMs.toFixed(2),
+    row.structuralMs.toFixed(2),
+    row.symbolMs.toFixed(2),
+    row.fullMs.toFixed(2)
+  ])
+);
+
+console.log('');
+console.log('Quick-fix construction on a prebuilt index (ms)');
+printTable(
+  ['case', 'diags', 'fixes', 'quick_fix_ms'],
+  allResults.map((row) => [
+    row.name,
+    row.diagnostics,
+    row.quickFixes,
+    row.quickFixMs.toFixed(3)
   ])
 );
 
