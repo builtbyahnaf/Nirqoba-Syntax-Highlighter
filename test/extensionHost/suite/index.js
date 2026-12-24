@@ -545,6 +545,172 @@ test('providers and navigation keep working while diagnostics are disabled', asy
   }
 });
 
+async function codeActionsAt(document, range, kind = vscode.CodeActionKind.QuickFix) {
+  const kindValue = kind ? String(kind.value || kind) : undefined;
+  const actions = await vscode.commands.executeCommand(
+    'vscode.executeCodeActionProvider',
+    document.uri,
+    range,
+    kindValue
+  );
+  if (!kindValue) {
+    return actions;
+  }
+  return actions.filter((action) => {
+    const value = action.kind && String(action.kind.value || action.kind);
+    return Boolean(action.edit) && value === kindValue;
+  });
+}
+
+test('quick fix code actions apply edits and refresh diagnostics immediately', async () => {
+  const source = [
+    'module quickfix;',
+    'public public int function value() { return 1; }',
+    'owned shared ptr int p = nullptr;',
+    ''
+  ].join('\n');
+  const otherSource = [
+    'module quickfix_other;',
+    'private public int function other() { return 2; }',
+    ''
+  ].join('\n');
+  const document = await openDocument(source);
+  const other = await openDocument(otherSource);
+  try {
+    await waitFor(
+      () =>
+        diagnosticCodes(document).includes('NRQ1009') &&
+        diagnosticCodes(document).includes('NRQ1017') &&
+        diagnosticCodes(other).includes('NRQ1008'),
+      'quick fix diagnostics'
+    );
+    const visibilityDiagnostic = vscode.languages
+      .getDiagnostics(document.uri)
+      .find((diagnostic) => diagnostic.code === 'NRQ1009');
+    const visibilityActions = await codeActionsAt(document, visibilityDiagnostic.range);
+    assert.ok(Array.isArray(visibilityActions) && visibilityActions.length > 0);
+    const visibilityAction = visibilityActions.find(
+      (action) => action.title === "Remove duplicate visibility modifier 'public'"
+    );
+    assert.ok(visibilityAction, 'expected duplicate visibility quick fix');
+    assert.ok(
+      visibilityAction.kind && String(visibilityAction.kind.value || visibilityAction.kind).includes('quickfix'),
+      'action should be a quick fix'
+    );
+    assert.ok(visibilityAction.edit, 'quick fix should carry a workspace edit');
+
+    assert.equal(await vscode.workspace.applyEdit(visibilityAction.edit), true);
+    await waitFor(
+      () => !diagnosticCodes(document).includes('NRQ1009'),
+      'NRQ1009 cleared immediately after quick fix'
+    );
+    assert.match(document.getText(), /public int function value\(\)/);
+    assert.deepEqual(diagnosticCodes(document), ['NRQ1017']);
+    assert.deepEqual(diagnosticCodes(other), ['NRQ1008']);
+
+    const staleActions = await codeActionsAt(document, visibilityDiagnostic.range);
+    assert.ok(
+      !staleActions.some((action) => action.title.includes('Remove duplicate visibility')),
+      'fixed diagnostic should no longer offer its quick fix'
+    );
+    const otherDiagnostic = vscode.languages
+      .getDiagnostics(other.uri)
+      .find((diagnostic) => diagnostic.code === 'NRQ1008');
+    const otherActions = await codeActionsAt(other, otherDiagnostic.range);
+    assert.ok(
+      otherActions.some(
+        (action) => action.title === "Remove conflicting visibility modifier 'public'"
+      ),
+      'other document should keep its own quick fix'
+    );
+
+    const ownershipDiagnostic = vscode.languages
+      .getDiagnostics(document.uri)
+      .find((diagnostic) => diagnostic.code === 'NRQ1017');
+    const ownershipActions = await codeActionsAt(document, ownershipDiagnostic.range);
+    const ownershipAction = ownershipActions.find(
+      (action) => action.title === "Remove conflicting ownership qualifier 'shared'"
+    );
+    assert.ok(ownershipAction, 'expected conflicting ownership quick fix');
+    assert.equal(await vscode.workspace.applyEdit(ownershipAction.edit), true);
+    await waitFor(
+      () => diagnosticCodes(document).length === 0,
+      'ownership diagnostic cleared after quick fix'
+    );
+    assert.match(document.getText(), /owned ptr int p = nullptr;/);
+    assert.deepEqual(diagnosticCodes(other), ['NRQ1008']);
+  } finally {
+    for (const item of [document, other]) {
+      if (vscode.workspace.textDocuments.includes(item)) {
+        await closeDocument(item);
+      }
+    }
+  }
+});
+
+test('quick fix actions skip unsupported diagnostics and follow settings', async () => {
+  const unsupported = await openDocument(
+    [
+      'module quickfix_unsupported;',
+      'int function dup() { return 1; }',
+      'int function dup() { return 2; }',
+      ''
+    ].join('\n')
+  );
+  try {
+    await waitFor(() => diagnosticCodes(unsupported).includes('NRQ2001'), 'duplicate diagnostic');
+    const duplicate = vscode.languages
+      .getDiagnostics(unsupported.uri)
+      .find((diagnostic) => diagnostic.code === 'NRQ2001');
+    assert.deepEqual(await codeActionsAt(unsupported, duplicate.range), []);
+  } finally {
+    if (vscode.workspace.textDocuments.includes(unsupported)) {
+      await closeDocument(unsupported);
+    }
+  }
+
+  const source = [
+    'module quickfix_settings;',
+    'public public int function value() { return 1; }',
+    ''
+  ].join('\n');
+  const document = await openDocument(source);
+  try {
+    await waitFor(() => diagnosticCodes(document).includes('NRQ1009'), 'quick fix setting diagnostic');
+    const diagnostic = vscode.languages
+      .getDiagnostics(document.uri)
+      .find((entry) => entry.code === 'NRQ1009');
+    const titles = async () =>
+      (await codeActionsAt(document, diagnostic.range)).map((action) => action.title);
+    assert.deepEqual(await titles(), ["Remove duplicate visibility modifier 'public'"]);
+
+    await setDiagnosticSetting('showInformation', false);
+    await waitFor(() => diagnosticCodes(document).length === 0, 'information hidden');
+    assert.deepEqual(await titles(), []);
+
+    await setDiagnosticSetting('showInformation', true);
+    await waitFor(() => diagnosticCodes(document).includes('NRQ1009'), 'information restored');
+    assert.deepEqual(await titles(), ["Remove duplicate visibility modifier 'public'"]);
+
+    await setDiagnosticSetting('structural', false);
+    await waitFor(() => diagnosticCodes(document).length === 0, 'structural disabled');
+    assert.deepEqual(await titles(), []);
+
+    await setDiagnosticSetting('structural', true);
+    await waitFor(() => diagnosticCodes(document).includes('NRQ1009'), 'structural restored');
+    assert.deepEqual(await titles(), ["Remove duplicate visibility modifier 'public'"]);
+
+    await setDiagnosticSetting('enabled', false);
+    await waitFor(() => diagnosticCodes(document).length === 0, 'diagnostics disabled');
+    assert.deepEqual(await titles(), []);
+  } finally {
+    await resetDiagnosticSettings();
+    if (vscode.workspace.textDocuments.includes(document)) {
+      await closeDocument(document);
+    }
+  }
+});
+
 async function run() {
   let failed = 0;
   for (const entry of tests) {
