@@ -7,6 +7,9 @@ const path = require('node:path');
 
 const {
   CATALOG,
+  DEFAULT_DIAGNOSTIC_OPTIONS,
+  normalizeDiagnosticOptions,
+  diagnosticOptionsKey,
   analyze,
   diagnoseDelimiters,
   diagnoseLiterals
@@ -40,9 +43,28 @@ test('diagnostic catalog is stable and fully documented', () => {
     'NRQ1004',
     'NRQ1005',
     'NRQ1006',
+    'NRQ1007',
+    'NRQ1008',
+    'NRQ1009',
+    'NRQ1010',
+    'NRQ1011',
+    'NRQ1012',
+    'NRQ1013',
+    'NRQ1014',
+    'NRQ1015',
+    'NRQ1016',
+    'NRQ1017',
     'NRQ2001',
     'NRQ2002',
     'NRQ2003',
+    'NRQ2014',
+    'NRQ2015',
+    'NRQ2016',
+    'NRQ2017',
+    'NRQ2018',
+    'NRQ2019',
+    'NRQ2020',
+    'NRQ2021',
     'NRQ3001'
   ]);
 
@@ -58,7 +80,12 @@ test('diagnostic catalog is stable and fully documented', () => {
 
   assert.equal(CATALOG.NRQ1001.severity, 'error');
   assert.equal(CATALOG.NRQ1004.severity, 'error');
+  assert.equal(CATALOG.NRQ1007.category, 'structural');
+  assert.equal(CATALOG.NRQ1009.severity, 'information');
   assert.equal(CATALOG.NRQ2001.severity, 'error');
+  assert.equal(CATALOG.NRQ2014.category, 'declaration');
+  assert.equal(CATALOG.NRQ2020.severity, 'warning');
+  assert.equal(CATALOG.NRQ2021.severity, 'error');
   assert.equal(CATALOG.NRQ3001.category, 'reference');
 });
 
@@ -494,4 +521,473 @@ test('delimiter helper is usable independently from the full analysis', () => {
   const diagnostics = diagnoseDelimiters(index);
   assert.equal(diagnostics.length, 1);
   assert.equal(diagnostics[0].code, 'NRQ1001');
+});
+
+test('reserved trait declarations report the trait keyword', () => {
+  const diagnostic = only(source(['module app;', 'trait Drawable {', '}']), 'NRQ1007');
+  assertRange(diagnostic, 1, 0, 1, 5);
+  assert.equal(diagnostic.severity, 'error');
+  assert.match(diagnostic.message, /reserved/);
+
+  assert.deepEqual(
+    analyze(source(['module app;', 'interface Drawable {', '    string function draw();', '}'])),
+    []
+  );
+});
+
+test('conflicting visibility modifiers report the conflicting token with related information', () => {
+  const diagnostic = only(
+    source(['module app;', 'public private int function value() { return 1; }']),
+    'NRQ1008'
+  );
+  assertRange(diagnostic, 1, 7, 1, 14);
+  assert.equal(diagnostic.message, "Conflicting visibility modifiers 'public' and 'private'.");
+  assert.equal(diagnostic.relatedInformation.length, 1);
+  assertRange(diagnostic.relatedInformation[0], 1, 0, 1, 6);
+});
+
+test('duplicate visibility modifiers are informational with related information', () => {
+  const diagnostic = only(
+    source(['module app;', 'public public int function value() { return 1; }']),
+    'NRQ1009'
+  );
+  assertRange(diagnostic, 1, 7, 1, 13);
+  assert.equal(diagnostic.severity, 'information');
+  assert.equal(diagnostic.message, "Duplicate visibility modifier 'public'.");
+  assert.equal(diagnostic.relatedInformation.length, 1);
+
+  const annotated = source([
+    'module app;',
+    '@repr(C) public struct Point {',
+    '    public int x;',
+    '}',
+    'public @repr(C) struct Other {',
+    '    private int y;',
+    '}'
+  ]);
+  assert.deepEqual(analyze(annotated), []);
+});
+
+test('malformed generic parameter lists report the whole generic list', () => {
+  const diagnostic = only(
+    source(['module app;', 'struct Box<, T> {', '    public T value;', '}']),
+    'NRQ1010'
+  );
+  assertRange(diagnostic, 1, 10, 1, 15);
+  assert.match(diagnostic.message, /Malformed generic parameter list in 'Box'/);
+
+  const badConst = only(
+    source(['module app;', 'struct Box<const N> {', '    public int value;', '}']),
+    'NRQ1010'
+  );
+  assertRange(badConst, 1, 10, 1, 19);
+
+  assert.deepEqual(
+    analyze(source([
+      'module app;',
+      'struct Box<T, const N: int> {',
+      '    public T value;',
+      '}',
+      'impl<T> Sized<T> for Box<T> {',
+      '    int function size() { return 0; }',
+      '}'
+    ])),
+    []
+  );
+});
+
+test('duplicate generic parameters report the later name and first declaration', () => {
+  const diagnostic = only(
+    source(['module app;', 'struct Box<T, T> {', '    public T value;', '}']),
+    'NRQ1011'
+  );
+  assertRange(diagnostic, 1, 14, 1, 15);
+  assert.equal(diagnostic.message, "Duplicate generic parameter 'T' in 'Box'.");
+  assert.equal(diagnostic.relatedInformation.length, 1);
+  assertRange(diagnostic.relatedInformation[0], 1, 11, 1, 12);
+});
+
+test('missing parameter lists report the function name', () => {
+  const diagnostic = only(
+    source(['module app;', 'int function broken { return 0; }']),
+    'NRQ1012'
+  );
+  assertRange(diagnostic, 1, 13, 1, 19);
+  assert.equal(diagnostic.message, "Function 'broken' is missing a parameter list.");
+});
+
+test('empty parameter list segments report the unexpected comma', () => {
+  const line = 'int function bad(, int x) { return x; }';
+  const diagnostic = only(source(['module app;', line]), 'NRQ1012');
+  const comma = line.indexOf(',');
+  assertRange(diagnostic, 1, comma, 1, comma + 1);
+  assert.equal(diagnostic.message, "Malformed parameter list in 'bad': unexpected ','.");
+
+  const trailingLine = 'int function bad2(int x, ) { return x; }';
+  const trailing = analyze(source(['module app;', trailingLine]));
+  assert.deepEqual(trailing.map((entry) => entry.code), ['NRQ1012']);
+  const comma2 = trailingLine.indexOf(',');
+  assertRange(trailing[0], 1, comma2, 1, comma2 + 1);
+});
+
+test('duplicate parameter names report the later parameter and first declaration', () => {
+  const line = 'int function sum(int value, int value) { return value; }';
+  const diagnostic = only(source(['module app;', line]), 'NRQ1013');
+  const first = line.indexOf('value');
+  const second = line.indexOf('value', first + 1);
+  assertRange(diagnostic, 1, second, 1, second + 5);
+  assert.equal(diagnostic.message, "Duplicate parameter 'value' in 'sum'.");
+  assert.equal(diagnostic.relatedInformation.length, 1);
+  assertRange(diagnostic.relatedInformation[0], 1, first, 1, first + 5);
+
+  assert.deepEqual(
+    analyze(source([
+      'module app;',
+      'int function mixed(int a, fn(int, int) -> int cb, int[3] values, ...) { return a; }'
+    ])),
+    []
+  );
+});
+
+test('register must precede let or var', () => {
+  const diagnostic = only(
+    source([
+      'module app;',
+      'int function main() {',
+      '    register int x = 1;',
+      '    return x;',
+      '}'
+    ]),
+    'NRQ1014'
+  );
+  assertRange(diagnostic, 2, 4, 2, 12);
+  assert.equal(diagnostic.message, '`register` must be followed by `let` or `var`.');
+
+  assert.deepEqual(
+    analyze(source([
+      'module app;',
+      'int function main() {',
+      '    register let int base = 1;',
+      '    register var int index = 0;',
+      '    return base + index;',
+      '}'
+    ])),
+    []
+  );
+});
+
+test('mut must immediately follow borrow', () => {
+  const diagnostic = only(
+    source([
+      'module app;',
+      'int function main() {',
+      '    mut ptr int p = nullptr;',
+      '    return 0;',
+      '}'
+    ]),
+    'NRQ1015'
+  );
+  assertRange(diagnostic, 2, 4, 2, 7);
+  assert.equal(diagnostic.message, '`mut` is only valid immediately after `borrow`.');
+
+  assert.deepEqual(
+    analyze(source([
+      'module app;',
+      'void function update(borrow mut ptr int target) { }',
+      'void function read(borrow ptr int target) { }'
+    ])),
+    []
+  );
+});
+
+test('borrow must qualify ptr or array_view', () => {
+  const line = 'void function read(borrow Game g) { }';
+  const diagnostic = only(source(['module app;', line]), 'NRQ1016');
+  const borrow = line.indexOf('borrow');
+  assertRange(diagnostic, 1, borrow, 1, borrow + 6);
+  assert.equal(diagnostic.message, '`borrow` must qualify `ptr` or `array_view<T>`.');
+
+  assert.deepEqual(
+    analyze(source([
+      'module app;',
+      'void function view(borrow array_view<int> slice) { }',
+      'void function edit(borrow mut source array_view<int> slice) { }',
+      'void function read(borrow ptr int value) { }'
+    ])),
+    []
+  );
+});
+
+test('conflicting ownership qualifiers report the later qualifier', () => {
+  const diagnostic = only(
+    source(['module app;', 'owned shared ptr int p = nullptr;']),
+    'NRQ1017'
+  );
+  assertRange(diagnostic, 1, 6, 1, 12);
+  assert.equal(diagnostic.message, "Conflicting ownership qualifiers 'owned' and 'shared'.");
+  assert.equal(diagnostic.relatedInformation.length, 1);
+  assertRange(diagnostic.relatedInformation[0], 1, 0, 1, 5);
+
+  const pointerConflict = only(
+    source(['module app;', 'owned ptr owned Node p = nullptr;']),
+    'NRQ1017'
+  );
+  assertRange(pointerConflict, 1, 10, 1, 15);
+
+  assert.deepEqual(
+    analyze(source([
+      'module app;',
+      'struct Node { public int value; }',
+      'int function main() {',
+      '    var owned ptr Node owned = make_node(3);',
+      '    return owned.value;',
+      '}'
+    ])),
+    []
+  );
+});
+
+test('visibility modifiers report misuse at bindings, enum variants, interface methods and impl headers', () => {
+  const binding = only(
+    source(['module app;', 'void function f() {', '    public let int x = 0;', '}']),
+    'NRQ2014'
+  );
+  assertRange(binding, 2, 4, 2, 10);
+  assert.equal(binding.severity, 'error');
+  assert.equal(binding.message, 'Visibility modifiers are not allowed on let, var or const declarations.');
+
+  const enumVariant = only(
+    source(['module app;', 'enum Shape {', '    public Circle(int)', '}']),
+    'NRQ2014'
+  );
+  assertRange(enumVariant, 2, 4, 2, 10);
+  assert.equal(enumVariant.message, 'Visibility modifiers are not allowed on enum variants.');
+
+  const interfaceMethod = only(
+    source(['module app;', 'interface Drawable {', '    public string function draw();', '}']),
+    'NRQ2014'
+  );
+  assertRange(interfaceMethod, 2, 4, 2, 10);
+  assert.equal(interfaceMethod.message, 'Visibility modifiers are not allowed on interface methods.');
+
+  const implHeader = only(
+    source(['module app;', 'struct Point { public int x; }', 'public impl Sized for Point { }']),
+    'NRQ2014'
+  );
+  assertRange(implHeader, 2, 0, 2, 6);
+  assert.equal(implHeader.message, 'Visibility modifiers are not allowed on impl declarations.');
+
+  const localDeclaration = only(
+    source(['module app;', 'void function f() {', '    public int x = 1;', '}']),
+    'NRQ2014'
+  );
+  assertRange(localDeclaration, 2, 4, 2, 10);
+  assert.equal(localDeclaration.message, "Visibility modifier 'public' is not allowed here.");
+
+  const twice = only(
+    source(['module app;', 'interface Drawable {', '    public public string function draw();', '}']),
+    'NRQ2014'
+  );
+  assertRange(twice, 2, 4, 2, 10);
+
+  assert.deepEqual(
+    analyze(source([
+      'module app;',
+      'struct Point { public int x = 0; private int y = 1; }',
+      'class Counter { public int function next() { return self.value; } private int value = 0; }',
+      'struct Box { public int value; }'
+    ])),
+    []
+  );
+});
+
+test('interface methods must not have bodies', () => {
+  const diagnostic = only(
+    source(['module app;', 'interface Drawable {', '    void function draw() { }', '}']),
+    'NRQ2015'
+  );
+  assertRange(diagnostic, 2, 25, 2, 26);
+  assert.equal(diagnostic.severity, 'error');
+  assert.equal(diagnostic.message, "Interface method 'draw' must not have a body; end it with ';'.");
+
+  assert.deepEqual(
+    analyze(source([
+      'module app;',
+      'interface Drawable {',
+      '    string function draw();',
+      '    int function size();',
+      '}'
+    ])),
+    []
+  );
+});
+
+test('non-extern methods in structs, classes and impls require bodies', () => {
+  const structMethod = only(
+    source(['module app;', 'struct Box {', '    int function size();', '}']),
+    'NRQ2016'
+  );
+  assertRange(structMethod, 2, 23, 2, 24);
+  assert.equal(structMethod.severity, 'error');
+  assert.equal(structMethod.message, "Method 'size' in struct requires a body.");
+
+  const implMethod = only(
+    source(['module app;', 'struct Point { public int x; }', 'impl Sized for Point {', '    int function size();', '}']),
+    'NRQ2016'
+  );
+  assert.equal(implMethod.message, "Method 'size' in impl requires a body.");
+
+  assert.deepEqual(
+    analyze(source([
+      'module app;',
+      'struct Box {',
+      '    extern "C" int function size();',
+      '    int function count() { return 0; }',
+      '}',
+      'class Counter {',
+      '    int function next() { return 1; }',
+      '}'
+    ])),
+    []
+  );
+});
+
+test('module and import declarations are restricted to top level', () => {
+  const nestedModule = only(
+    source(['module app;', 'int function main() {', '    module inside;', '}']),
+    'NRQ2017'
+  );
+  assertRange(nestedModule, 2, 4, 2, 10);
+  assert.equal(nestedModule.message, '`module` declarations are only allowed at top level.');
+
+  const nestedImport = only(
+    source(['module app;', 'int function main() {', '    import list;', '}']),
+    'NRQ2018'
+  );
+  assertRange(nestedImport, 2, 4, 2, 10);
+  assert.equal(nestedImport.message, '`import` declarations are only allowed at top level.');
+
+  const duplicateModule = only(source(['module app;', 'module app;']), 'NRQ2019');
+  assertRange(duplicateModule, 1, 0, 1, 6);
+  assert.equal(duplicateModule.severity, 'error');
+  assert.equal(duplicateModule.message, 'Duplicate module declaration; only one top-level module declaration is allowed.');
+  assert.equal(duplicateModule.relatedInformation.length, 1);
+  assertRange(duplicateModule.relatedInformation[0], 0, 0, 0, 6);
+
+  const differentlyNamed = only(source(['module app;', 'module other;']), 'NRQ2019');
+  assertRange(differentlyNamed, 1, 0, 1, 6);
+
+  const lateImport = only(
+    source(['module app;', 'int function helper() { return 0; }', 'import list;']),
+    'NRQ2020'
+  );
+  assertRange(lateImport, 2, 0, 2, 6);
+  assert.equal(lateImport.severity, 'warning');
+  assert.equal(lateImport.message, 'Imports must appear before top-level declarations.');
+  assert.equal(lateImport.relatedInformation.length, 1);
+  assertRange(lateImport.relatedInformation[0], 1, 4, 1, 12);
+
+  assert.deepEqual(
+    analyze(source([
+      'module app;',
+      'import list;',
+      'int function helper() { return 0; }'
+    ])),
+    []
+  );
+});
+
+test('main entry point signature is validated for parameters and return type', () => {
+  const parameter = only(
+    source(['module app;', 'int function main(int argc) { return 0; }']),
+    'NRQ2021'
+  );
+  assertRange(parameter, 1, 13, 1, 17);
+  assert.equal(parameter.severity, 'error');
+  assert.equal(parameter.message, "Entry point 'main' must not declare parameters.");
+
+  const returnType = only(
+    source(['module app;', 'string function main() { return ""; }']),
+    'NRQ2021'
+  );
+  assertRange(returnType, 1, 0, 1, 6);
+  assert.equal(returnType.message, "Entry point 'main' must return 'int' or 'void'.");
+
+  const both = analyze(source(['module app;', 'string function main(int argc) { return ""; }']));
+  assert.deepEqual(both.map((diagnostic) => diagnostic.code), ['NRQ2021', 'NRQ2021']);
+
+  assert.deepEqual(
+    analyze(source([
+      'module app;',
+      'int function main() { return 0; }',
+      'void function main_two() { }',
+      'void function run() { }'
+    ])),
+    []
+  );
+  assert.deepEqual(
+    analyze(source(['module app;', 'extern "C" void function main(int argc);'])),
+    []
+  );
+  assert.deepEqual(
+    analyze(source(['module app;', 'void function main() { }'])),
+    []
+  );
+});
+
+test('diagnostic options normalize defaults, categories and information filtering', () => {
+  assert.ok(Object.isFrozen(DEFAULT_DIAGNOSTIC_OPTIONS));
+  assert.deepEqual(normalizeDiagnosticOptions(undefined), DEFAULT_DIAGNOSTIC_OPTIONS);
+  assert.deepEqual(normalizeDiagnosticOptions(null), DEFAULT_DIAGNOSTIC_OPTIONS);
+  assert.deepEqual(
+    normalizeDiagnosticOptions({ enabled: false, structural: false, declaration: false, reference: false, showInformation: false }),
+    { enabled: false, structural: false, declaration: false, reference: false, showInformation: false }
+  );
+  assert.deepEqual(
+    normalizeDiagnosticOptions({ enabled: 'no', structural: 0, bogus: true }),
+    DEFAULT_DIAGNOSTIC_OPTIONS
+  );
+  assert.equal(diagnosticOptionsKey(undefined), '11111');
+  assert.equal(diagnosticOptionsKey({ structural: false }), '10111');
+  assert.equal(diagnosticOptionsKey({ structural: false, bogus: true }), '10111');
+
+  const text = source([
+    'module app;',
+    'public public int function value() { return 1; }',
+    'int function dup() { return 1; }',
+    'int function dup() { return 2; }',
+    'int function main(int argc) { return self.value; }',
+    'struct Broken {'
+  ]);
+  const codesFor = (options) => analyze(text, options).map((diagnostic) => diagnostic.code);
+
+  assert.deepEqual(codesFor(), ['NRQ1009', 'NRQ2001', 'NRQ2021', 'NRQ3001', 'NRQ1001']);
+  assert.deepEqual(codesFor({ structural: false }), ['NRQ2001', 'NRQ2021', 'NRQ3001']);
+  assert.deepEqual(codesFor({ declaration: false }), ['NRQ1009', 'NRQ3001', 'NRQ1001']);
+  assert.deepEqual(codesFor({ reference: false }), ['NRQ1009', 'NRQ2001', 'NRQ2021', 'NRQ1001']);
+  assert.deepEqual(codesFor({ showInformation: false }), ['NRQ2001', 'NRQ2021', 'NRQ3001', 'NRQ1001']);
+  assert.deepEqual(codesFor({ enabled: false }), []);
+  assert.deepEqual(codesFor({ structural: false, declaration: false }), ['NRQ3001']);
+  assert.deepEqual(codesFor({ structural: false, declaration: false, reference: false }), []);
+  assert.deepEqual(codesFor({ enabled: false, structural: true, declaration: true, reference: true }), []);
+
+  const options = { structural: false };
+  analyze(text, options);
+  assert.deepEqual(options, { structural: false });
+});
+
+test('declaration rules tolerate incomplete editing input without inventing errors', () => {
+  const incomplete = source([
+    'module app;',
+    'int function main(',
+    'struct Box {',
+    '    int function size(',
+    'interface Drawable {',
+    '    void function draw(',
+    'import list;'
+  ]);
+  const diagnostics = analyze(incomplete);
+  assert.ok(diagnostics.every((diagnostic) => diagnostic.code !== 'NRQ2015'));
+  assert.ok(diagnostics.every((diagnostic) => diagnostic.code !== 'NRQ2016'));
+  assert.ok(diagnostics.every((diagnostic) => diagnostic.code !== 'NRQ2021'));
 });
