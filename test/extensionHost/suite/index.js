@@ -1,0 +1,373 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const vscode = require('vscode');
+
+const documentState = require(path.resolve(__dirname, '..', '..', '..', 'src', 'documentState'));
+
+const tests = [];
+
+function test(name, fn) {
+  tests.push({ name, fn });
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitFor(predicate, label, timeout = 8000) {
+  const started = Date.now();
+  while (Date.now() - started < timeout) {
+    const value = predicate();
+    if (value) {
+      return value;
+    }
+    await delay(25);
+  }
+  throw new Error(`Timed out waiting for ${label}`);
+}
+
+function positionAt(text, offset) {
+  const before = text.slice(0, offset);
+  const lines = before.split('\n');
+  return new vscode.Position(lines.length - 1, lines[lines.length - 1].length);
+}
+
+function positionOf(text, needle, occurrence = 0) {
+  let index = -1;
+  let from = 0;
+  for (let count = 0; count <= occurrence; count += 1) {
+    index = text.indexOf(needle, from);
+    assert.notEqual(index, -1, `missing text ${JSON.stringify(needle)}`);
+    from = index + needle.length;
+  }
+  return positionAt(text, index);
+}
+
+async function openDocument(content, language = 'nirqoba') {
+  const document = await vscode.workspace.openTextDocument({ language, content });
+  await vscode.window.showTextDocument(document, { preview: false, viewColumn: vscode.ViewColumn.One });
+  return document;
+}
+
+async function replaceDocument(document, newText) {
+  const edit = new vscode.WorkspaceEdit();
+  const lastPosition = positionAt(document.getText(), document.getText().length);
+  edit.replace(document.uri, new vscode.Range(new vscode.Position(0, 0), lastPosition), newText);
+  const applied = await vscode.workspace.applyEdit(edit);
+  assert.equal(applied, true, 'workspace edit should apply');
+  await waitFor(() => document.getText() === newText, 'document edit');
+}
+
+async function closeDocument(document) {
+  if (!document.isUntitled && document.isDirty) {
+    await document.save();
+  }
+  const matchingTabs = vscode.window.tabGroups.all
+    .flatMap((group) => group.tabs)
+    .filter(
+      (tab) =>
+        tab.input instanceof vscode.TabInputText &&
+        tab.input.uri.toString() === document.uri.toString()
+    );
+  for (const tab of matchingTabs) {
+    await vscode.window.tabGroups.close(tab);
+  }
+  await waitFor(
+    () => !vscode.workspace.textDocuments.includes(document),
+    `closing ${document.uri.toString()}`
+  );
+}
+
+function labelsOf(result) {
+  const items = Array.isArray(result) ? result : result.items || [];
+  return items.map((item) => (typeof item.label === 'string' ? item.label : item.label.label));
+}
+
+test('extension activates and registers the nirqoba language', async () => {
+  const extension = vscode.extensions.getExtension('nirqoba.nirqoba-syntax-highlighter');
+  assert.ok(extension, 'extension should be discoverable by id');
+  await extension.activate();
+  assert.equal(extension.isActive, true);
+  const languages = await vscode.languages.getLanguages();
+  assert.ok(languages.includes('nirqoba'), 'nirqoba language should be registered');
+
+  const document = await openDocument('module activation;\n');
+  try {
+    assert.equal(document.languageId, 'nirqoba');
+  } finally {
+    await closeDocument(document);
+  }
+});
+
+test('completion provider returns contextual standard library items', async () => {
+  const document = await openDocument('module completion;\nimport \nlet v = math3d.\n');
+  try {
+    const text = document.getText();
+    const importPosition = positionAt(text, text.indexOf('import ') + 'import '.length);
+    const importResult = await vscode.commands.executeCommand(
+      'vscode.executeCompletionItemProvider',
+      document.uri,
+      importPosition
+    );
+    const importLabels = labelsOf(importResult);
+    for (const moduleName of ['math3d', 'text_map', 'random', 'terminal']) {
+      assert.ok(importLabels.includes(moduleName), `import completion should include ${moduleName}`);
+    }
+
+    const memberPosition = positionAt(text, text.indexOf('math3d.') + 'math3d.'.length);
+    const memberResult = await vscode.commands.executeCommand(
+      'vscode.executeCompletionItemProvider',
+      document.uri,
+      memberPosition
+    );
+    const memberLabels = labelsOf(memberResult);
+    assert.ok(memberLabels.includes('vec3_cross'), 'math3d members should include vec3_cross');
+    assert.ok(memberLabels.includes('Vec3'), 'math3d members should include Vec3');
+  } finally {
+    await closeDocument(document);
+  }
+});
+
+test('hover provider shows bundled documentation for qualified members', async () => {
+  const document = await openDocument('module hover;\nlet r = random.splitmix64(1);\n');
+  try {
+    const text = document.getText();
+    const position = positionOf(text, 'splitmix64');
+    const hovers = await vscode.commands.executeCommand('vscode.executeHoverProvider', document.uri, position);
+    assert.ok(Array.isArray(hovers) && hovers.length > 0, 'hover should return a result');
+    const contents = hovers
+      .map((hover) => hover.contents)
+      .flat()
+      .map((content) => (typeof content === 'string' ? content : content.value || ''))
+      .join('\n');
+    assert.match(contents, /splitmix64/);
+    assert.ok(hovers[0].range, 'hover should include a range');
+  } finally {
+    await closeDocument(document);
+  }
+});
+
+test('definition, references and rename resolve verified symbols', async () => {
+  const source = [
+    'module nav;',
+    '',
+    'int function compute(int input) {',
+    '    return input + 1;',
+    '}',
+    '',
+    'int function main() {',
+    '    return compute(41);',
+    '}',
+    ''
+  ].join('\n');
+  const document = await openDocument(source);
+  try {
+    const callPosition = positionOf(source, 'compute', 1);
+
+    const definitions = await vscode.commands.executeCommand(
+      'vscode.executeDefinitionProvider',
+      document.uri,
+      callPosition
+    );
+    assert.ok(Array.isArray(definitions) && definitions.length > 0, 'definition should resolve');
+    const definitionUri = definitions[0].uri || definitions[0].targetUri;
+    const definitionRange = definitions[0].range || definitions[0].targetRange;
+    assert.equal(definitionUri.toString(), document.uri.toString());
+    assert.equal(definitionRange.start.line, 2);
+
+    const references = await vscode.commands.executeCommand(
+      'vscode.executeReferenceProvider',
+      document.uri,
+      callPosition
+    );
+    assert.ok(Array.isArray(references) && references.length >= 2, 'references should include declaration and use');
+    const referenceLines = references.map((location) => (location.range || location.targetRange).start.line);
+    assert.ok(referenceLines.includes(2));
+    assert.ok(referenceLines.includes(7));
+
+    const edit = await vscode.commands.executeCommand(
+      'vscode.executeDocumentRenameProvider',
+      document.uri,
+      callPosition,
+      'calculate'
+    );
+    assert.ok(edit && typeof edit.entries === 'function', 'rename should return a WorkspaceEdit');
+    const entries = edit.entries();
+    const edits = entries.flatMap(([uri, textEdits]) => textEdits.map((textEdit) => ({ uri, textEdit })));
+    assert.ok(edits.length >= 2, 'rename should update declaration and call');
+    assert.ok(edits.every(({ textEdit }) => textEdit.newText === 'calculate'));
+    const editedLines = edits.map(({ textEdit }) => textEdit.range.start.line);
+    assert.ok(editedLines.includes(2));
+    assert.ok(editedLines.includes(7));
+  } finally {
+    await closeDocument(document);
+  }
+});
+
+test('document symbols provider returns the declaration outline', async () => {
+  const source = [
+    'module symbols;',
+    'class Counter {',
+    '    private int count;',
+    '    public int function next() {',
+    '        return self.count;',
+    '    }',
+    '}',
+    ''
+  ].join('\n');
+  const document = await openDocument(source);
+  try {
+    const symbols = await vscode.commands.executeCommand('vscode.executeDocumentSymbolProvider', document.uri);
+    assert.ok(Array.isArray(symbols) && symbols.length > 0, 'symbols should be returned');
+    const names = symbols.map((symbol) => symbol.name);
+    assert.ok(names.includes('symbols'));
+    const counter = symbols.find((symbol) => symbol.name === 'Counter');
+    assert.ok(counter);
+    assert.equal(counter.kind, vscode.SymbolKind.Class);
+    const childNames = counter.children.map((child) => child.name);
+    assert.ok(childNames.includes('count'));
+    assert.ok(childNames.includes('next'));
+  } finally {
+    await closeDocument(document);
+  }
+});
+
+test('snippet contributions expand through the editor snippet engine', async () => {
+  const document = await openDocument('module snippets;\n');
+  try {
+    for (const [name, fragment] of [
+      ['Closure with bars', '|x: int| -> int'],
+      ['Generic function with where', 'where T: Describable'],
+      ['Channel', 'channel.create<int>(4)']
+    ]) {
+      await vscode.commands.executeCommand('editor.action.insertSnippet', { langId: 'nirqoba', name });
+      await waitFor(() => document.getText().includes(fragment), `snippet ${name} expansion`);
+    }
+  } finally {
+    await closeDocument(document);
+  }
+});
+
+test('diagnostics follow open, edit and close lifecycle', async () => {
+  const broken = 'module diagnostics;\nstruct Broken {\n    public int value;\n';
+  const fixed = 'module diagnostics;\nstruct Broken {\n    public int value;\n}\n';
+  const document = await openDocument(broken);
+  try {
+    await waitFor(
+      () => vscode.languages.getDiagnostics(document.uri).length > 0,
+      'initial diagnostics'
+    );
+    let diagnostics = vscode.languages.getDiagnostics(document.uri);
+    assert.ok(diagnostics.some((diagnostic) => diagnostic.code === 'NRQ1001'));
+    assert.ok(diagnostics.every((diagnostic) => diagnostic.source === 'Nirqoba'));
+
+    await replaceDocument(document, fixed);
+    await waitFor(
+      () => vscode.languages.getDiagnostics(document.uri).length === 0,
+      'diagnostics cleared after fix'
+    );
+
+    const brokenAgain = broken;
+    await replaceDocument(document, brokenAgain);
+    await waitFor(
+      () => vscode.languages.getDiagnostics(document.uri).length > 0,
+      'diagnostics refreshed after regression'
+    );
+
+    await closeDocument(document);
+    diagnostics = vscode.languages.getDiagnostics(document.uri);
+    assert.deepEqual(diagnostics, [], 'closing document should clear diagnostics');
+  } finally {
+    if (vscode.workspace.textDocuments.includes(document)) {
+      await closeDocument(document);
+    }
+  }
+});
+
+test('non-nirqoba documents receive no diagnostics', async () => {
+  const document = await openDocument('struct Broken {', 'plaintext');
+  try {
+    assert.notEqual(document.languageId, 'nirqoba');
+    await delay(100);
+    assert.deepEqual(vscode.languages.getDiagnostics(document.uri), []);
+  } finally {
+    await closeDocument(document);
+  }
+});
+
+test('analysis cache is shared, invalidated on edit and cleared on close', async () => {
+  const source = [
+    'module cache;',
+    'struct Point {',
+    '    public int x;',
+    '}',
+    'int function main() {',
+    '    return 0;',
+    '}',
+    ''
+  ].join('\n');
+  const document = await openDocument(source);
+  try {
+    await vscode.commands.executeCommand('vscode.executeDocumentSymbolProvider', document.uri);
+    assert.equal(documentState.hasCachedDocument(document), true, 'symbols should populate the cache');
+    const initial = documentState.peekDocumentAnalysis(document);
+    assert.ok(initial);
+    assert.equal(initial.version, document.version);
+    assert.equal(initial.text, source);
+
+    await vscode.commands.executeCommand(
+      'vscode.executeCompletionItemProvider',
+      document.uri,
+      positionOf(source, 'return 0;')
+    );
+    assert.equal(documentState.peekDocumentAnalysis(document), initial, 'completion should reuse the same cache entry');
+
+    const edited = source.replace(
+      'module cache;\n',
+      'module cache;\nstruct Added { public int y; }\n'
+    );
+    await replaceDocument(document, edited);
+    await waitFor(
+      () => {
+        const state = documentState.peekDocumentAnalysis(document);
+        return state && state.version === document.version && state.text === edited;
+      },
+      'cache refresh after edit'
+    );
+    assert.ok(
+      documentState.peekDocumentAnalysis(document).index.symbols.some((symbol) => symbol.name === 'Added'),
+      'rebuilt cache should include the added declaration'
+    );
+
+    await closeDocument(document);
+    await waitFor(() => !documentState.hasCachedDocument(document), 'cache cleanup on close');
+    assert.equal(documentState.peekDocumentAnalysis(document), undefined);
+  } finally {
+    if (vscode.workspace.textDocuments.includes(document)) {
+      await closeDocument(document);
+    }
+  }
+});
+
+async function run() {
+  let failed = 0;
+  for (const entry of tests) {
+    try {
+      await entry.fn();
+      console.log(`PASS ${entry.name}`);
+    } catch (error) {
+      failed += 1;
+      console.error(`FAIL ${entry.name}`);
+      console.error(error && error.stack ? error.stack : error);
+    }
+  }
+
+  console.log(`Extension Host tests: ${tests.length - failed}/${tests.length} passed`);
+  if (failed > 0) {
+    throw new Error(`${failed} Extension Host test(s) failed`);
+  }
+}
+
+module.exports = { run };
