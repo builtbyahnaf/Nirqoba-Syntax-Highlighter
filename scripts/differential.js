@@ -381,6 +381,117 @@ const SYNTHETIC_V080 = {
   ].join('\n')
 };
 
+const SYNTHETIC_V090 = {
+  precision_brackets: [
+    'module precision_v090;',
+    'type Callback = fn(int, int) -> int;',
+    'struct Handlers {',
+    '    public list.List<fn(int) -> int> callbacks;',
+    '    public fn(string) -> bool predicate;',
+    '}',
+    'int function invoke(fn(int) -> int callback, int value) {',
+    '    return callback(value);',
+    '}'
+  ].join('\n'),
+  precision_declarations: [
+    'module precision_declarations;',
+    'public impl<T> Named for Boxed<T> { }',
+    'struct Boxed<T> { public T value; }',
+    'struct S { public public int x; }',
+    'public private int function conflict() { return 0; }'
+  ].join('\n'),
+  precision_member_access: [
+    'module precision_members;',
+    'int function use_members(Context ctx, other.register, other.mut, other.borrow, other.owned) {',
+    '    let int a = ctx.register;',
+    '    let int b = ctx.mut;',
+    '    let int c = ctx.borrow;',
+    '    let int d = ctx.owned;',
+    '    return a + b + c + d;',
+    '}'
+  ].join('\n'),
+  comments_precision: [
+    'module precision_comments;',
+    '/**/',
+    '/* outer /* inner */',
+    'const int AFTER_NESTED_MARKER = 1;',
+    'const string TEXT = "/* not a comment";',
+    '// /* line comment marker'
+  ].join('\n'),
+  unterminated_block_comment: [
+    'module precision_unterminated;',
+    '/* unclosed block comment',
+    'const int NOT_CODE = 1;'
+  ].join('\n'),
+  quick_fix_visibility: [
+    'module quick_fix_visibility;',
+    'public public int function duplicate() { return 1; }',
+    'private public int function conflicting() { return 2; }',
+    'public',
+    'public int function multiline() { return 3; }',
+    'enum Choice {',
+    '    public First,',
+    '    Second',
+    '}',
+    'interface Named {',
+    '    public string function name();',
+    '}',
+    'struct Value { public int field; }',
+    'public impl Named for Value {',
+    '    string function name() { return "value"; }',
+    '}',
+    'void function local() {',
+    '    protected int hidden = 1;',
+    '}'
+  ].join('\n'),
+  quick_fix_parameters: [
+    'module quick_fix_parameters;',
+    'int function trailing(int a,) { return a; }',
+    'int function leading(, int a) { return a; }',
+    'int function middle(int a, , int b) { return a + b; }',
+    'int function missing { return 0; }',
+    'int function generic<T> { return 0; }'
+  ].join('\n'),
+  quick_fix_register_ownership: [
+    'module quick_fix_register_ownership;',
+    'void function placements() {',
+    '    var register int counter = 0;',
+    '    let register int base = 1;',
+    '    var /* keep */ register int guarded = 2;',
+    '    var',
+    '    register int wrapped = 3;',
+    '}',
+    'owned shared ptr int p = nullptr;',
+    'owned ptr shared Node q = nullptr;'
+  ].join('\n'),
+  quick_fix_traits: [
+    'module quick_fix_traits;',
+    'trait SignatureOnly<T> {',
+    '    string function name();',
+    '    T function value(T input);',
+    '}',
+    'trait WithBody {',
+    '    string function name() { return "x"; }',
+    '}',
+    'trait WithField {',
+    '    int value;',
+    '}'
+  ].join('\n'),
+  nested_scopes_comments: [
+    'module nested_scopes_comments;',
+    'int function outer(int value) {',
+    '    // public public inside a comment',
+    '    let string text = "register let int fake = 1;";',
+    '    /* struct Fake { */',
+    '    int function inner(int value) {',
+    '        let int local = value;',
+    '        return local;',
+    '    }',
+    '    return inner(value);',
+    '}'
+  ].join('\n')
+};
+
 function serializeInput(name, text) {
   const documentId = `file:///differential/${name.replace(/[^A-Za-z0-9_.-]/g, '_')}.nrqba`;
   const tokens = tokenize(text);
@@ -426,22 +537,34 @@ function buildV080Snapshot() {
   return snapshot;
 }
 
+function buildV090Snapshot() {
+  const snapshot = {};
+  for (const [name, text] of Object.entries(SYNTHETIC_V090)) {
+    snapshot[`synthetic:${name}`] = serializeInput(`synthetic:${name}`, text);
+  }
+  return snapshot;
+}
+
 function main() {
   const mode = process.argv[2];
   const target = process.argv[3] || path.join(root, 'test', 'snapshots', 'v0.7.0-differential.json');
-  const snapshot =
-    mode === '--write-v080' || mode === '--check-v080'
-      ? buildV080Snapshot()
-      : buildSnapshot();
+  let snapshot;
+  if (mode === '--write-v080' || mode === '--check-v080') {
+    snapshot = buildV080Snapshot();
+  } else if (mode === '--write-v090' || mode === '--check-v090') {
+    snapshot = buildV090Snapshot();
+  } else {
+    snapshot = buildSnapshot();
+  }
 
-  if (mode === '--write' || mode === '--write-v080') {
+  if (mode === '--write' || mode === '--write-v080' || mode === '--write-v090') {
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, `${JSON.stringify(snapshot)}\n`);
     console.log(`wrote ${target}`);
     return;
   }
 
-  if (mode === '--check' || mode === '--check-v080') {
+  if (mode === '--check' || mode === '--check-v080' || mode === '--check-v090') {
     const expected = JSON.parse(fs.readFileSync(target, 'utf8'));
     const assert = require('node:assert/strict');
     assert.deepStrictEqual(snapshot, expected);
@@ -456,4 +579,4 @@ if (require.main === module) {
   main();
 }
 
-module.exports = { buildSnapshot, buildV080Snapshot };
+module.exports = { buildSnapshot, buildV080Snapshot, buildV090Snapshot };
