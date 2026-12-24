@@ -95,20 +95,21 @@ function buildSymbolIndex(text, options = {}) {
     return record;
   }
 
-  function visit(symbol, parent) {
-    const record = makeRecord(symbol, parent);
-    if (parent) {
-      parent.children.push(record);
+  const pending = [];
+  for (let index = parsed.symbols.length - 1; index >= 0; index -= 1) {
+    pending.push({ symbol: parsed.symbols[index], parent: null });
+  }
+  while (pending.length > 0) {
+    const entry = pending.pop();
+    const record = makeRecord(entry.symbol, entry.parent);
+    if (entry.parent) {
+      entry.parent.children.push(record);
     } else {
       roots.push(record);
     }
-    for (const child of symbol.children) {
-      visit(child, record);
+    for (let index = entry.symbol.children.length - 1; index >= 0; index -= 1) {
+      pending.push({ symbol: entry.symbol.children[index], parent: record });
     }
-  }
-
-  for (const symbol of parsed.symbols) {
-    visit(symbol, null);
   }
 
   const moduleRecord = roots.find((record) => record.kind === 'module');
@@ -146,18 +147,20 @@ function buildSymbolIndex(text, options = {}) {
     }
   }
 
-  const markTainted = (record) => {
+  const taintStack = [];
+  for (let index = roots.length - 1; index >= 0; index -= 1) {
+    taintStack.push(roots[index]);
+  }
+  while (taintStack.length > 0) {
+    const record = taintStack.pop();
     if (record.ambiguous) {
       for (const child of record.children) {
         child.ambiguous = true;
       }
     }
-    for (const child of record.children) {
-      markTainted(child);
+    for (let index = record.children.length - 1; index >= 0; index -= 1) {
+      taintStack.push(record.children[index]);
     }
-  };
-  for (const root of roots) {
-    markTainted(root);
   }
 
   const byName = new Map();
@@ -1017,39 +1020,80 @@ function buildScopeSegments(records) {
 
   events.sort((left, right) => left.offset - right.offset || left.type - right.type);
 
-  const active = [];
+  const heap = [];
+  const activeIds = new Set();
   const offsets = [];
   const segmentRecords = [];
   let cursor = 0;
+
+  function better(left, right) {
+    return (
+      left.declaration.startOffset > right.declaration.startOffset ||
+      (left.declaration.startOffset === right.declaration.startOffset && left.id > right.id)
+    );
+  }
+
+  function heapPush(record) {
+    heap.push(record);
+    let position = heap.length - 1;
+    while (position > 0) {
+      const parent = (position - 1) >> 1;
+      if (!better(heap[position], heap[parent])) {
+        break;
+      }
+      const temporary = heap[parent];
+      heap[parent] = heap[position];
+      heap[position] = temporary;
+      position = parent;
+    }
+  }
+
+  function heapPop() {
+    const last = heap.pop();
+    if (heap.length === 0) {
+      return;
+    }
+    heap[0] = last;
+    let position = 0;
+    while (true) {
+      const left = position * 2 + 1;
+      const right = left + 1;
+      let largest = position;
+      if (left < heap.length && better(heap[left], heap[largest])) {
+        largest = left;
+      }
+      if (right < heap.length && better(heap[right], heap[largest])) {
+        largest = right;
+      }
+      if (largest === position) {
+        return;
+      }
+      const temporary = heap[position];
+      heap[position] = heap[largest];
+      heap[largest] = temporary;
+      position = largest;
+    }
+  }
 
   while (cursor < events.length) {
     const offset = events[cursor].offset;
     while (cursor < events.length && events[cursor].offset === offset) {
       const event = events[cursor];
       if (event.type === 0) {
-        const position = active.indexOf(event.record);
-        if (position !== -1) {
-          active.splice(position, 1);
-        }
+        activeIds.delete(event.record.id);
       } else {
-        active.push(event.record);
+        activeIds.add(event.record.id);
+        heapPush(event.record);
       }
       cursor += 1;
     }
 
-    let best;
-    for (const record of active) {
-      if (
-        !best ||
-        record.declaration.startOffset > best.declaration.startOffset ||
-        (record.declaration.startOffset === best.declaration.startOffset && record.id > best.id)
-      ) {
-        best = record;
-      }
+    while (heap.length > 0 && !activeIds.has(heap[0].id)) {
+      heapPop();
     }
 
     offsets.push(offset);
-    segmentRecords.push(best);
+    segmentRecords.push(heap[0]);
   }
 
   return { offsets, records: segmentRecords };

@@ -490,3 +490,27 @@ test('large and deeply nested documents produce an index without duplicates', ()
   assert.equal(definition(text, 'function119', 1, index).record.name, 'function119');
   assert.equal(references(text, 'function119', 0, true, index).ranges.length, 2);
 });
+
+test('thousands of nested declarations index without stack overflow', () => {
+  const depth = 4000;
+  const parts = [];
+  for (let level = 0; level < depth; level += 1) {
+    parts.push(`struct S${level} {`);
+  }
+  parts.push('public int value;');
+  for (let level = 0; level < depth; level += 1) {
+    parts.push('}');
+  }
+  const text = `module deep;\n${parts.join('\n')}`;
+
+  let index;
+  assert.doesNotThrow(() => {
+    index = buildSymbolIndex(text);
+  });
+  assert.equal(index.records.filter((record) => record.kind === 'struct').length, depth);
+  assert.equal(index.records.filter((record) => record.kind === 'field').length, 1);
+  const deepest = index.records.find((record) => record.name === `S${depth - 1}`);
+  assert.ok(deepest);
+  assert.equal(deepest.parent.name, `S${depth - 2}`);
+  assert.equal(scopeAt(index, text.indexOf('value')).name, `S${depth - 1}`);
+});
