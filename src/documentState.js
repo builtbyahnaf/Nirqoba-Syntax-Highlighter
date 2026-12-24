@@ -1,7 +1,11 @@
 'use strict';
 
 const { buildSymbolIndex } = require('./symbolIndex');
-const { diagnoseIndex } = require('./diagnostics');
+const {
+  diagnoseIndex,
+  normalizeDiagnosticOptions,
+  diagnosticOptionsKey
+} = require('./diagnostics');
 
 const states = new WeakMap();
 
@@ -59,18 +63,32 @@ function getDocumentAnalysis(document) {
     version: versionOf(document),
     text,
     index: buildSymbolIndex(text, { documentId: documentId(document) }),
-    diagnostics: undefined
+    diagnostics: undefined,
+    diagnosticsByOptions: new Map()
   };
   states.set(document, state);
   return state;
 }
 
-function getDocumentDiagnostics(document) {
+function getDocumentDiagnostics(document, options) {
   const state = getDocumentAnalysis(document);
-  if (!state.diagnostics) {
-    state.diagnostics = diagnoseIndex(state.index);
+  const normalized = normalizeDiagnosticOptions(options);
+  const key = diagnosticOptionsKey(normalized);
+  const isDefaultKey = key === diagnosticOptionsKey(undefined);
+
+  if (isDefaultKey && state.diagnostics) {
+    return state.diagnostics;
   }
-  return state.diagnostics;
+  if (state.diagnosticsByOptions.has(key)) {
+    return state.diagnosticsByOptions.get(key);
+  }
+
+  const diagnostics = diagnoseIndex(state.index, normalized);
+  state.diagnosticsByOptions.set(key, diagnostics);
+  if (isDefaultKey) {
+    state.diagnostics = diagnostics;
+  }
+  return diagnostics;
 }
 
 function invalidateDocument(document) {
