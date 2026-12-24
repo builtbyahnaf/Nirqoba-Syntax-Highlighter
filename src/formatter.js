@@ -125,7 +125,7 @@ function needsSpace(context) {
     return false;
   }
   if (n === '?') {
-    return false;
+    return gap.length > 0;
   }
   if (n === '++' || n === '--') {
     return previous.type === 'identifier' || p === ')' || p === ']';
@@ -137,7 +137,7 @@ function needsSpace(context) {
     return false;
   }
   if (p === '?') {
-    return false;
+    return gap.length > 0;
   }
   if (n === '(') {
     if (previous.type === 'identifier' || p === ')' || p === ']' || p === '>') {
@@ -161,10 +161,10 @@ function needsSpace(context) {
     return p.charCodeAt(0) === 62 && (n === '<' || token.type === 'identifier' || token.type === 'keyword');
   }
   if (n === ':' ) {
-    return false;
+    return gap.length > 0;
   }
   if (p === ':') {
-    return true;
+    return gap.length > 0;
   }
   if (p === ',' || p === ';') {
     return true;
@@ -200,6 +200,51 @@ function buildLine(tokens, start, end, text, indent) {
   return output;
 }
 
+function isTerminatedQuote(value, quote) {
+  if (typeof value !== 'string' || value.length < 2 || !value.startsWith(quote) || !value.endsWith(quote)) {
+    return false;
+  }
+  let backslashes = 0;
+  for (let index = value.length - 2; index >= 1 && value[index] === '\\'; index -= 1) {
+    backslashes += 1;
+  }
+  return backslashes % 2 === 0;
+}
+
+function isStructurallyUnsafe(tokens) {
+  const stack = [];
+  const pairs = { '{': '}', '(': ')', '[': ']' };
+  for (const token of tokens) {
+    if (token.type === 'comment') {
+      if (token.value.startsWith('/*') && !token.value.endsWith('*/')) {
+        return true;
+      }
+      continue;
+    }
+    if (token.type === 'string') {
+      if (!isTerminatedQuote(token.value, '"')) {
+        return true;
+      }
+      continue;
+    }
+    if (token.type === 'char') {
+      if (!isTerminatedQuote(token.value, "'")) {
+        return true;
+      }
+      continue;
+    }
+    const value = token.value;
+    if (pairs[value]) {
+      stack.push(pairs[value]);
+    } else if (value === '}' || value === ')' || value === ']') {
+      if (stack.pop() !== value) {
+        return true;
+      }
+    }
+  }
+  return stack.length > 0;
+}
+
 function analyzeLines(text) {
   const tokens = tokenize(text);
   markGenericAngles(tokens, text);
@@ -208,6 +253,7 @@ function analyzeLines(text) {
   const parenAtLine = new Array(lineCount).fill(0);
   const tokensByLine = new Map();
   const skipLines = new Set();
+  const unsafe = isStructurallyUnsafe(tokens);
 
   let brace = 0;
   let paren = 0;
@@ -258,7 +304,7 @@ function analyzeLines(text) {
     parenAtLine[line] = paren;
   }
 
-  return { tokens, tokensByLine, depthAtLine, parenAtLine, skipLines, lineCount };
+  return { tokens, tokensByLine, depthAtLine, parenAtLine, skipLines, lineCount, unsafe };
 }
 
 function formatLines(text, options, lineFilter) {
@@ -266,6 +312,9 @@ function formatLines(text, options, lineFilter) {
   const analysis = analyzeLines(text);
   const sourceLines = text.split('\n');
   const formatted = new Array(sourceLines.length);
+  if (analysis.unsafe) {
+    return { lines: sourceLines.slice(), sourceLines };
+  }
 
   for (let line = 0; line < sourceLines.length; line += 1) {
     const original = sourceLines[line];
@@ -295,24 +344,40 @@ function formatLines(text, options, lineFilter) {
   return { lines: formatted, sourceLines };
 }
 
+function normalizeWithEol(text, run) {
+  if (!text.includes('\r\n')) {
+    return run(text);
+  }
+  const normalized = text.replace(/\r\n/g, '\n');
+  return run(normalized).replace(/\n/g, '\r\n');
+}
+
 function formatDocument(text, options) {
-  const { lines } = formatLines(text, options);
-  return lines.join('\n');
+  return normalizeWithEol(text, (normalized) => {
+    const { lines } = formatLines(normalized, options);
+    return lines.join('\n');
+  });
 }
 
 function formatRange(text, range, options) {
-  const startLine = range && range.start ? range.start.line : 0;
-  let endLine = range && range.end ? range.end.line : text.split('\n').length - 1;
-  if (range && range.end && range.end.character === 0 && endLine > startLine) {
-    endLine -= 1;
-  }
-  const { lines, sourceLines } = formatLines(text, options, (line) => line >= startLine && line <= endLine);
-  for (let line = 0; line < sourceLines.length; line += 1) {
-    if (lines[line] === undefined) {
-      lines[line] = sourceLines[line];
+  return normalizeWithEol(text, (normalized) => {
+    const startLine = range && range.start ? range.start.line : 0;
+    let endLine = range && range.end ? range.end.line : normalized.split('\n').length - 1;
+    if (range && range.end && range.end.character === 0 && endLine > startLine) {
+      endLine -= 1;
     }
-  }
-  return lines.join('\n');
+    const { lines, sourceLines } = formatLines(
+      normalized,
+      options,
+      (line) => line >= startLine && line <= endLine
+    );
+    for (let line = 0; line < sourceLines.length; line += 1) {
+      if (lines[line] === undefined) {
+        lines[line] = sourceLines[line];
+      }
+    }
+    return lines.join('\n');
+  });
 }
 
 function formatOnType(text, position, character, options) {
