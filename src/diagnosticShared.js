@@ -274,11 +274,15 @@ function collectVisibilityContext(index) {
     }
     const anchor = index.tokenIndexByStart.get(record.selection.startOffset);
     let declEnd;
-    for (let cursor = declStart; cursor < tokens.length; cursor += 1) {
-      if (tokens[cursor].start < record.declaration.endOffset) {
-        declEnd = cursor;
+    let declLow = declStart;
+    let declHigh = tokens.length - 1;
+    while (declLow <= declHigh) {
+      const middle = (declLow + declHigh) >> 1;
+      if (tokens[middle].start < record.declaration.endOffset) {
+        declEnd = middle;
+        declLow = middle + 1;
       } else {
-        break;
+        declHigh = middle - 1;
       }
     }
     const open = findBodyOpenIndex(index, record);
