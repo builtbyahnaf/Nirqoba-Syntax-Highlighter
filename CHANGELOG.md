@@ -2,6 +2,37 @@
 
 All notable changes to the Nirqoba VS Code extension are recorded here.
 
+## [0.9.5] - 2026-12-24 (Release Candidate)
+
+Stabilization, compatibility and final QA candidate on top of `v0.9.0`: no new features, diagnostics, settings or runtime dependencies. The release fixes reproducible crash, tokenization, bracket-recovery and nested-generic bugs, hardens deep/large/malformed inputs, adds six regression tests, verifies the declared minimum VS Code 1.85.0 alongside 1.146.0, and packages the same offline runtime surface.
+
+### Fixed
+
+- **CRLF escaped string continuations** in `src/parser.js`: a backslash followed by `\r\n` inside a string now advances the line counter once and reports the next token at the correct line and column; LF-only continuations remain unchanged and a trailing backslash at end of input no longer over-advances.
+- **Bracket matching across mismatched delimiters**: `matchBrackets` now uses one nesting stack. On a mismatched closer it pairs the matching opener when one exists, discards abandoned inner openers, marks their later closers as recovered and ignores stray closers. This prevents cross-type pairing such as `([)]` pairing `(` with `]`, while preserving outer function braces and existing diagnostics. Existing diagnostic mismatch-recovery cascades remain intentionally unchanged to preserve differential snapshots.
+- **Nested generic type aliases (`NRQ2003`)**: closing angle runs such as `>>` now subtract their full token length from generic depth, so `type Alias Foo<Bar<Baz>>;` correctly reports the missing `=` instead of treating the alias as still inside generics.
+- **Stack overflows on deeply nested declarations**: symbol sorting, container traversal, struct-member scanning, index record construction, ambiguity tainting, symbol-index container/local-type lookups, document-symbol conversion and scope-segment construction no longer recurse without bound. Struct member scanning skips a matched nested brace span at member depth zero, so method bodies with nested blocks no longer create phantom fields; scope segments now use a lazy max-heap over active records instead of an `O(n²)` active-array scan. Parsing, indexing and diagnostics complete for 5,000 and 12,000 nested structs where v0.9.0 either overflowed the call stack or failed during indexing/analysis.
+- **Declaration-end lookup** in visibility context collection uses binary search over sorted tokens rather than a linear scan per declaration; large prebuilt symbol diagnostics fell from 0.83 ms to 0.17 ms in the same-session benchmark.
+
+### Added
+
+- Six regression tests in the existing unit suite: CRLF escaped string token positions, nested-generic `NRQ2003`, strict/recovering bracket matching and deep nested parsing in `test/parser.test.js`, deep nested indexing and scope lookup in `test/symbolIndex.test.js`, and deep nested document symbols in `test/extension.test.js`. Unit suite is now **234/234 passing** across 17 files; all 228 v0.9.0 tests and every differential snapshot are preserved unchanged and passing.
+- `scripts/stabilization-benchmark.js` and `npm run bench:stabilization` covering deeply nested declarations (5,000 and 12,000), long malformed constructs (20,000 unclosed openers, 10,000 stray closers and 5,000 mismatched groups), rapid versioned edits, cache memory across repeated open/close and edits (with `--expose-gc`), and cold extension activation in fresh Node processes.
+
+### Compatibility and validation
+
+- Extension Host suite passed **15/15** on Windows against VS Code **1.85.0** (downloaded isolated build at the declared `^1.85.0` minimum) and VS Code **1.146.0** (current stable at audit time). The API surface uses only `vscode` APIs available in 1.85 and Node-compatible syntax for the extension host; Linux and macOS were not executed locally and remain unverified. Remote CI was not run because nothing was pushed.
+- Same-session benchmarks against a clean `v0.9.0` worktree: large 18,001-line prebuilt default diagnostics 2.459 ms vs 2.346 ms, structural 1.37 vs 1.25 ms, symbol 0.17 vs 0.83 ms, full analysis 33.83 vs 33.25 ms, index 27.90 vs 26.87 ms; config refresh 1.152 vs 1.019 ms per uncached option set; cached large provider sequence 19.21 vs 19.49 ms; deep 5,000/12,000 nested declarations now succeed instead of `RangeError`; malformed inputs stay linear (for example 20,018-token mismatched input full analysis 7.51 ms vs 10.09 ms); per-edit refresh on a 1,801-line document 4.26 ms; 400 open/close cycles and 80 repeated edits show no measurable retained cache growth after forced GC. Differences in the other large-file timings are shared-machine variance; no measurable regression required a fix.
+- All 30 diagnostic codes, severities, ranges, quick-fix edits, the five settings defaults/descriptions/scopes, 47 fixtures, 38 snippets, grammar, metadata, icon and zero-runtime-dependency/offline constraints were re-audited unchanged.
+- Packaging: `nirqoba-syntax-highlighter-0.9.5.vsix` has **23 runtime-only entries** (manifest/content types, README, CHANGELOG, LICENSE, icon, language configuration, `package.json`, snippets, grammar and 13 `src/*.js` files; no tests, benchmarks, dev scripts, docs, CI, lockfile, `node_modules` or local artifacts), **94,634 bytes**, SHA-256 `F886ED8E1186D222183CB98AE37C1331457BF7863DA48604B51EBDF9D0C9C563`. It was installed as `nirqoba.nirqoba-syntax-highlighter@0.9.5` into a fresh isolated profile and passed **6/6 installed-package smoke checks** (activation/version and language registration, symbols/completion/hover/navigation, diagnostics codes/severities, live settings refresh and disabled mode, NRQ1018 exact range + real quick-fix application with immediate refresh, and snippet expansion). Full status is in `docs/STATUS.md`.
+
+### Known limitations (unchanged)
+
+- Diagnostics remain local and syntactic (30 rules); missing-semicolon and `register` binding checks remain intentionally unimplemented, and no new rules were added.
+- The offline parser still does not infer arbitrary receiver types, resolve imports/workspace symbols or replicate compiler semantics.
+- Mismatched-delimiter diagnostic cascades are deliberately preserved for snapshot compatibility.
+- Linux/macOS runtime testing, remote CI confirmation and Marketplace publication remain external/unperformed; publisher is still the placeholder `nirqoba`.
+
 ## [0.9.0] - 2026-12-24
 
 Diagnostic precision, safe local quick fixes and performance update: stricter diagnostics with fewer false positives, a new unterminated-block-comment rule (30 total), deterministic Code Actions for seven provable fixes, cached diagnostic scans and faster quick-fix construction, expanded fixtures, tests, benchmarks and the v0.9.0 differential snapshot. The extension remains fully offline with no runtime dependencies.

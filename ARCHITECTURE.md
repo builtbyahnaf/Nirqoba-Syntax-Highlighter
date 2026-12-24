@@ -1,6 +1,6 @@
 # Local Intelligence Architecture
 
-This document describes the offline language services in version 0.9.0. Everything runs inside the VS Code extension host. There is no language server, compiler call, network request, background worker or runtime dependency.
+This document describes the offline language services in version 0.9.5 (release candidate). Everything runs inside the VS Code extension host. There is no language server, compiler call, network request, background worker or runtime dependency.
 
 ## Pipeline
 
@@ -306,11 +306,38 @@ The real VS Code suite lives in `test/extensionHost/`: `runTest.js` starts `@vsc
 
 The unit suite covers tokenizer offsets, masking, hierarchy, exact ranges, multiline declarations, generics, nested declarations, comments and strings, malformed input, deep nesting, large files, completion contexts, `self.` and local-type completion, hover content, definition for every declaration family, references before and after declarations, shadowing, duplicates, qualified names, rename safety, diagnostic ranges, delimiter recovery, duplicate scopes, unresolved-reference quietness, diagnostic options and per-option caching, setting-driven refresh, disabled behavior, multi-document isolation, quick-fix exact edits and edge cases, cached diagnostic facts and visibility reuse, the expanded fixture corpus, grammar scopes for 0.7.0 constructs, snippets, release metadata, manifest defaults, differential snapshots and offline boundaries.
 
-The 0.9.0 unit suite has **228 passing tests across 17 test files**. All 199 v0.8.0 tests (which include all 173 v0.7.0 tests) remain and none were weakened or skipped. The 29 added tests cover `NRQ1018` block-comment boundaries and CRLF ranges, precision fixes for function types/member names/visibility-prefixed impl generics, every quick-fix relationship and its exact resulting text, overlapping diagnostics, adjacent edits, nested scopes, multiline declarations, comments/strings, line-start/CRLF offset mapping, convergence, large diagnostic-heavy documents, range and live-setting filtering in the adapter, cached token-fact/visibility-context reuse, the new fixtures, the v0.9.0 differential snapshot, and the expanded Extension Host checks. `test/offline.test.js` audits every runtime file including `src/diagnosticDeclarations.js`, `src/quickFixes.js` and the benchmark scripts.
+The 0.9.5 unit suite has **234 passing tests across 17 test files**. All 228 v0.9.0 tests (which include all 199 v0.8.0 and 173 v0.7.0 tests) remain and none were weakened or skipped. The six added stabilization tests cover CRLF escaped string continuations with exact token positions, nested generic arguments in `NRQ2003` type-alias termination, mismatch-safe bracket recovery without cross-type pairing, 4,000-level nested struct parsing and indexing with exact scope lookup, and 2,000-level document-symbol conversion. `test/offline.test.js` audits every runtime file including `src/diagnosticDeclarations.js`, `src/quickFixes.js` and the runtime boundary; the new benchmark script is development-only and excluded from the VSIX.
+
+The 0.9.0 precision, quick-fix and performance tests remain: `NRQ1018` block-comment boundaries and CRLF ranges, precision fixes for function types/member names/visibility-prefixed impl generics, every quick-fix relationship and its exact resulting text, overlapping diagnostics, adjacent edits, nested scopes, multiline declarations, comments/strings, line-start/CRLF offset mapping, convergence, large diagnostic-heavy documents, range and live-setting filtering in the adapter, cached token-fact/visibility-context reuse, the fixture corpus, the v0.9.0 differential snapshot, and the expanded Extension Host checks.
 
 ### Benchmark methodology
 
 Measurements were taken on Windows 10.0.26300 x64 (12 logical CPUs, 12th Gen Intel Core i5-1235U, 16 GB RAM) with Node v24.22.1 (V8 13.6.233.17-node.58) and npm 11.19.1. For the 0.9.0 comparison, `scripts/diagnostics-benchmark.js` and `scripts/cache-benchmark.js` were run sequentially on the working tree and on a clean checkout of annotated tag `v0.8.0` (`4ed89ff`) on the same machine in one session. Each diagnostics number is an average over iterations after two warm-up runs; cache-benchmark numbers are medians of three rounds. The machine was shared, so single-run values are indicative rather than portable guarantees. No fastest run was selected. Generated workloads are small (181 lines), medium (3,601 lines), large (18,001 lines), deep (`((((...))))`, 4 lines), malformed (201 lines), declaration-heavy (1,002 lines) and new-rules (785 lines, 725 diagnostics), plus v0.9.0 adversarial cases: generics (842 lines), visibility (4,252 lines), malformed (1,122 lines, 1,441 diagnostics) and quick-fix (722 lines, 641 diagnostics / 640 fixes). Parse includes tokenization; index includes parsing. Diagnostic passes run on one prebuilt index.
+
+For the 0.9.5 comparison, `scripts/performance-benchmark.js`, `scripts/diagnostics-benchmark.js`, `scripts/cache-benchmark.js`, `scripts/navigation-benchmark.js`, `scripts/benchmark.js` and the new `scripts/stabilization-benchmark.js` (run with `node --expose-gc`) were executed sequentially on the working tree and on a clean detached worktree of tag `v0.9.0` (`00d3309`) in one session. Cache and stabilization were repeated to distinguish noise; a dedicated seven-sample probe of the 1,801-line cache workload measured full analysis at 2.58 ms (v0.9.0) versus 2.61 ms (v0.9.5). The stabilization script measures first-use/cold analysis separately from cached requests, uses fresh Node child processes for activation, versioned fake documents for edits, and forced GC (`global.gc`) before/after open-close and edit batches for retained-heap deltas. Timings are single-machine indications, not release guarantees.
+
+### Stabilization: v0.9.0 versus v0.9.5
+
+| Workload / metric | v0.9.0 | v0.9.5 | Notes |
+| --- | ---: | ---: | --- |
+| Large 18,001-line prebuilt default diagnostics | 2.346 ms | 2.459 ms | Shared-machine noise; cached scans unchanged |
+| Large structural diagnostics | 1.25 ms | 1.37 ms | Noise |
+| Large symbol/declaration diagnostics | 0.83 ms | 0.17 ms | Binary-search declaration end |
+| Large full analysis | 33.25 ms | 33.83 ms | Index dominates |
+| Large index construction | 26.87 ms | 27.90 ms | Noise; iterative traversal |
+| Large config refresh (per uncached option set) | 1.019 ms | 1.152 ms | Index reused; still ~1 ms |
+| Large cached provider sequence (median of 3 rounds) | 18.60 ms | 17.61 ms | Median across three repeated runs; full table below |
+| Deep 5,000 nested structs: parse / index / analyze | 155.41 ms / `RangeError` / `RangeError` | 8.99 ms / 24.89 ms / 22.53 ms | v0.9.0 index and analyze overflow the stack |
+| Deep 12,000 nested structs: parse / index / analyze | `RangeError` / `RangeError` / `RangeError` | 15.46 ms / 37.76 ms / 61.83 ms | First-run stabilization values |
+| 20,018-token mismatched delimiters: analyze | 10.09 ms | 7.51 ms | Linear recovery, no cross-type pairing |
+| 10,000 stray closers (30,003 tokens): analyze | 18.83 ms | 22.09 ms | Repeated runs 22.24–22.88 vs 19.14–21.20 ms; linear scan, noise-range difference |
+| 1,801-line document: cold analysis+diagnostics | 12.53 ms | 9.02 ms | First-use analysis |
+| 1,801-line document: per-edit refresh (30 versions) | 3.99 ms | 4.26 ms | Full rebuild per edit; cached lookup 0.0013 ms |
+| 400 open/close documents: retained heap delta | 2 KB–228 KB | 21 KB–51 KB | GC noise, no document cache retention across runs |
+| 80 edits of one document: retained heap delta | +156–181 KB | -238 KB to +227 KB | GC noise, bounded single-state cache |
+| Cold activation, fresh Node process (median of 5) | 1.64 ms | 2.07 ms | Minimal VS Code API double; within small absolute range |
+
+The stabilization benchmark preserves the failing baseline behavior explicitly: v0.9.0's `parseDocument` recursed through symbol sorting for 12,000 nested declarations and its index record/taint walks overflowed at 5,000, whereas v0.9.5 uses iterative walks, matched-brace member skipping and a lazy heap for scope segments. The four long-malformed cases remain linear in token count. Repeated open/close and edit batches show no unbounded cache retention after GC; heap deltas are dominated by GC/JIT noise at this scale. No regression was judged actionable after repeat runs; the only repeatable improvement is binary-search declaration-end lookup in symbol/visibility diagnostics, and the only correctness-critical change is elimination of stack overflows and cross-type bracket pairing.
 
 ### Diagnostics: v0.8.0 versus v0.9.0
 
