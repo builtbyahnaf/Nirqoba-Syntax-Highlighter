@@ -1,6 +1,6 @@
 # Local Intelligence Architecture
 
-This document describes the offline language services in version 0.6.0. Everything runs inside the VS Code extension host. There is no language server, compiler call, network request, background worker or runtime dependency.
+This document describes the offline language services in version 0.7.0. Everything runs inside the VS Code extension host. There is no language server, compiler call, network request, background worker or runtime dependency.
 
 ## Pipeline
 
@@ -41,7 +41,7 @@ Diagnostic modules:
 | `src/diagnosticSymbols.js` | Duplicate, impl, type-alias and self passes. |
 | `src/diagnostics.js` | Public `analyze`, `diagnoseIndex` over an existing index, deduplication, sorting and re-exports. |
 
-`src/languageData.js` owns the bundled keyword, type, built-in, module and member API tables plus hover metadata. It has no VS Code imports.
+`src/languageData.js` owns the bundled keyword, type, built-in, module and member API tables plus hover metadata. It has no VS Code imports. In 0.7.0 it exposes 151 completion entries (62 keywords, 60 types, 29 built-ins), 27 standard modules and 126 qualified member APIs across 20 receiver tables (`memory`, `list`, `text`, `string`, `result`, `channel`, `task`, `math`, `fs`, `file`, `env`, `time`, `drop`, `math3d`, `text_map`, `random`, `Rng`, `terminal`, `Terminal`, `KeyEvent`). Types `Vec3`, `Vec4`, `Mat4`, `Rng`, `Terminal` and `KeyEvent` were added from the language reference; entries are hand-curated from verified documentation and never generated or invented.
 
 ## Tokenizer
 
@@ -196,19 +196,39 @@ The parser itself only keeps the outline useful while the user types; it does no
 | `types` | `let `, `var `, `as `, `-> `, `ptr `, `borrow `, `where T: `, `Result<` | known types and local type declarations |
 | `members` | `memory.`, `memory.al`, `list.`, `task.`, `self.` | verified APIs or enclosing type members |
 | `none` | declaration names, unknown member access | no suggestions |
-| `all` | ordinary expression positions | all 137 static entries |
+| `all` | ordinary expression positions | all 151 static entries |
 
 `self.` and type positions read declarations from the current document, using the provided cached index when available. `self.` finds the innermost enclosing container and lists that container's fields and methods. Type positions add local struct, class, interface, enum and type-alias names after the bundled types, with duplicate labels removed. Import positions add aliases or module names already imported by the document. Other member menus are receiver-filtered from the bundled API tables. Unknown receivers return no suggestions instead of keyword noise.
 
 ## Hover
 
-`findDocumentationForLine(lineText, character)` first checks for a qualified receiver (`memory.allocate`) and resolves the member entry, then falls back to the bundled word table. Entries may contain a summary, signature, example and notes. The VS Code adapter renders them as Markdown with `nirqoba` code blocks.
+`findDocumentationForLine(lineText, character)` first checks for a qualified receiver (`memory.allocate`, `math3d.mat4_identity`, `terminal.Terminal.new`) and resolves the member entry, then falls back to the bundled word table. Entries may contain a summary, signature, example and notes. The VS Code adapter renders them as Markdown with `nirqoba` code blocks.
+
+## Grammar and snippets (0.7.0)
+
+`syntaxes/nirqoba.tmLanguage.json` adds scopes for constructs that were previously unscoped or too broad, without changing the handling of comments, strings and characters:
+
+- `propagate` is `keyword.operator.propagation.nirqoba`; `..` and `..=` are `keyword.operator.range.nirqoba`.
+- `comptime` and `readonly` are storage modifiers (`storage.modifier.comptime.nirqoba`, `storage.modifier.readonly.nirqoba`); `register` is `storage.modifier.register.nirqoba`; `where` is `keyword.other.where.nirqoba`.
+- Contextual `manual` and `managed` in ownership positions are `storage.modifier.ownership.nirqoba`; `managed<T>` and `manual<T>` are `support.type.memory.nirqoba`.
+- `static_assert(` is `support.function.builtin.nirqoba`.
+- Standard receivers `math3d`, `text_map`, `random` and `terminal` join the qualified-call receiver list. Chained standard-library type calls are matched only for the known types `random.Rng`, `terminal.Terminal` and `terminal.KeyEvent`: the module is `support.class.builtin.nirqoba`, the type is `support.type.builtin.nirqoba` and the method is `support.function.builtin.nirqoba`. Unknown receivers such as a local `widget.Terminal.new()` are deliberately not matched.
+
+The snippet set grew from 26 to 38 prefixes: `closurefn`, `closure`, `genericfn`, `comptime`, `register`, `ownedptr`, `borrowptr`, `reprc`, `channel`, `propagate`, `try` and `impldrop`. All snippet bodies are checked for balanced delimiters and valid tokenization, and expansion through the real editor snippet engine is covered by the Extension Host suite. `trait` remains reserved and is not offered.
+
+## Fixtures, test discovery and Extension Host
+
+`test/fixtures/` now holds 25 `.nrqba` programs: the original 7 base fixtures, 8 expanded valid fixtures (`closures`, `comments_literals`, `generics`, `large_generated` at 1,627 lines, `nested_declarations`, `ownership_managed`, `realistic_app`, `stdlib_usage`) and 10 malformed fixtures, one per diagnostic code. `test/fixtures.test.js` verifies zero diagnostics and clean indexing on valid fixtures, expected diagnostic codes on malformed fixtures, and targeted TextMate scopes for contexts including comments, literals, ownership, generics and standard-library calls.
+
+`scripts/run-unit-tests.js` discovers every `test/*.test.js` file automatically (excluding Extension Host integration files) and runs them with `node --test`, propagating a nonzero exit code on failures. `npm test` and `npm run test:unit` both use this runner; standalone benchmark scripts remain separate.
+
+The real VS Code suite lives in `test/extensionHost/`: `runTest.js` starts `@vscode/test-electron` against an installed VS Code when `VSCODE_EXECUTABLE_PATH` is set (otherwise a downloaded stable build) with a temporary workspace, and `suite/index.js` runs nine sequential tests: activation/language registration, completion, hover, definition/references/rename, document symbols, snippet insertion through `editor.action.insertSnippet`, diagnostics open/edit/close lifecycle, non-Nirqoba isolation and cache reuse/refresh/close cleanup. Documents are created as untitled in-memory editors so close events are deterministic; no compiler or network service is involved. `.github/workflows/ci.yml` runs this suite under `xvfb` on Linux.
 
 ## Testing and performance
 
-The suite covers tokenizer offsets, masking, hierarchy, exact ranges, multiline declarations, generics, nested declarations, comments and strings, malformed input, deep nesting, large files, completion contexts, `self.` and local-type completion, hover content, definition for every declaration family, references before and after declarations, shadowing, duplicates, qualified names, rename safety, diagnostic ranges, delimiter recovery, duplicate scopes, unresolved-reference quietness, diagnostic lifecycle and offline boundaries.
+The suite covers tokenizer offsets, masking, hierarchy, exact ranges, multiline declarations, generics, nested declarations, comments and strings, malformed input, deep nesting, large files, completion contexts, `self.` and local-type completion, hover content, definition for every declaration family, references before and after declarations, shadowing, duplicates, qualified names, rename safety, diagnostic ranges, delimiter recovery, duplicate scopes, unresolved-reference quietness, diagnostic lifecycle, the expanded fixture corpus, grammar scopes for 0.7.0 constructs, snippets, release metadata and offline boundaries.
 
-The final suite has **154 passing tests**. All 135 v0.5.0 tests remain and none were weakened or skipped; 19 tests were added for exact v0.5.0 differential output, cache identity/versioning and close cleanup, rapid edits, cached completion/outline reuse, tokenizer edges, scope/record lookup parity and shared-index diagnostic paths. `test/offline.test.js` also audits `src/documentState.js` and the new benchmark scripts.
+The 0.7.0 unit suite has **173 passing tests across 16 test files**. All 154 v0.6.0 tests remain, including the original v0.5.0 tests, and none were weakened or skipped. The 19 added tests cover the 0.7.0 grammar scopes and chained standard-library calls, standard-library data, new snippets, the expanded fixture corpus, parser member scanning after nested braces, `sizeof` type-argument resolution and release metadata/package/CI guards. `test/offline.test.js` also audits `src/documentState.js` and the new benchmark scripts. Performance-sensitive core code was unchanged in 0.7.0 apart from the two correctness fixes; the benchmark tables below remain the v0.6.0 measurements.
 
 ### Benchmark methodology
 
@@ -269,7 +289,12 @@ The older `scripts/diagnostics-benchmark.js` and `scripts/navigation-benchmark.j
 
 ### Differential correctness
 
-`scripts/differential.js --write` recorded exact v0.5.0 outputs from commit `e6dab4e` into `test/snapshots/v0.5.0-differential.json`; `--check` compares the optimized tree against that snapshot. Coverage includes all fixtures plus synthetic navigation, scopes, duplicates, malformed input, generics, CRLF and large cases, comparing exact token streams, parsed symbols, full index records, definition/reference/rename results, diagnostics (codes, severities, ranges, messages and related information), completion entries and hover content. `test/differential.test.js` guards the snapshot and passes without differences. The existing 135 tests also pass unchanged alongside 19 new tests.
+`scripts/differential.js --write` originally recorded exact v0.5.0 outputs from commit `e6dab4e` into `test/snapshots/v0.5.0-differential.json`; that file is kept as a historical record. Because 0.7.0 intentionally expands completion/hover data and fixes parser and index behavior, a new intentional baseline was recorded in `test/snapshots/v0.7.0-differential.json`, and both `scripts/differential.js` and `test/differential.test.js` now default to and check that snapshot. Coverage includes all fixtures plus synthetic navigation, scopes, duplicates, malformed input, generics, CRLF and large cases, comparing exact token streams, parsed symbols, full index records, definition/reference/rename results, diagnostics (codes, severities, ranges, messages and related information), completion entries and hover content. Any future behavior change must update the snapshot deliberately rather than weakening the comparison.
+
+### Correctness fixes in 0.7.0
+
+- Parser member scanning stays aligned after a nested brace inside a method body, so methods following a nested block or closure still receive correct member ranges and parents.
+- Symbol indexing no longer crashes or shadows an outer type when `sizeof(T)` names a local declaration inside a function; `sizeof` type arguments resolve through the same type-position path as other casts and generic arguments.
 
 ## Known limits
 
