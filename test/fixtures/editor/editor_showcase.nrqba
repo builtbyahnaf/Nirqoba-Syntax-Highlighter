@@ -1,0 +1,37 @@
+module editor_showcase;
+
+import list;
+import string;
+
+// A nested, generic-heavy document used by editor provider tests.
+struct Envelope<T> where T: Sized {
+    public T value;
+    private int revision;
+
+    public int function current() {
+        let int local = 4;
+        return self.revision + local;
+    }
+
+    public static int function zero() {
+        return 0;
+    }
+}
+
+/* Multi-line
+   block comment */
+int function combine(int left, int right) {
+    let string label = "left, right";
+    let char marker = '}';
+    let int total = left + right;
+    if (total > 10) {
+        return total;
+    }
+    return total - 1;
+}
+
+int function main() {
+    let Envelope<int> item = Envelope<int> { value: 7, revision: 2 };
+    let int first = combine(10, 20);
+    return item.current() + first;
+}

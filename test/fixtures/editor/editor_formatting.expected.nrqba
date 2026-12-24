@@ -1,0 +1,21 @@
+module editor_formatting;
+
+struct Pair<A, B> {
+    public A first;
+    private B second;
+}
+
+int function add(int a, int b) {
+    if (a > b) { return a + b; } else { return a - b; }
+    // keep   this   comment
+    let string label = "a  ,  b";
+    let list.List<Pair<int, string>> pairs = list.list_new<Pair<int, string>>(2);
+    let int shifted = 1 << 2;
+    let int negated = -shifted;
+    let ptr int address = &shifted;
+    return a + b - a - b;
+}
+
+T function identity<T>(T value) where T: Sized {
+    return value;
+}

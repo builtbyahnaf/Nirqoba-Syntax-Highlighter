@@ -1,0 +1,12 @@
+module editor_malformed;
+
+struct Broken {
+    public int function (int value {
+        return value;
+    }
+}
+
+int function main() {
+    let int value = "unterminated
+    return value;
+}
