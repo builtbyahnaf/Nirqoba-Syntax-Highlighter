@@ -63,6 +63,9 @@ test('fixture corpus covers small, large, stdlib, generic, ownership and malform
   requireFixture('closures.nrqba', /\|\| -> int/);
   requireFixture('nested_declarations.nrqba', /int function inner\(int delta\)/);
   requireFixture('comments_literals.nrqba', /0b1010_0101/);
+  requireFixture('precision_valid.nrqba', /list\.List<fn\(int\) -> int>/);
+  requireFixture('precision_valid.nrqba', /ctx\.register/);
+  requireFixture('precision_valid.nrqba', /\/\* outer \/\* inner \*\//);
   requireFixture('realistic_app.nrqba', /async int function producer\(Channel<int> ch\)/);
   requireFixture('realistic_app.nrqba', /propagate created;/);
 
@@ -123,6 +126,7 @@ test('malformed fixtures surface the expected diagnostic codes', () => {
     'unclosed_generic.nrqba': ['NRQ1006'],
     'unclosed_struct.nrqba': ['NRQ1001'],
     'unexpected_closer.nrqba': ['NRQ1002'],
+    'unterminated_block_comment.nrqba': ['NRQ1018'],
     'unterminated_string.nrqba': ['NRQ1004'],
     'visibility_misuse.nrqba': ['NRQ2014', 'NRQ2014', 'NRQ2014']
   };

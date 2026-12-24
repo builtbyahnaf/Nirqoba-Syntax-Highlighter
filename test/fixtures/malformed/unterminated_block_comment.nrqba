@@ -1,0 +1,2 @@
+module unterminated_block_comment;
+/* unclosed block comment

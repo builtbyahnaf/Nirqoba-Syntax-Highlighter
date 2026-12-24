@@ -1,0 +1,44 @@
+module precision_valid;
+
+import list;
+
+/**/
+/* outer /* inner */
+
+interface Named {
+    string function name();
+}
+
+struct Person {
+    public int value;
+    public list.List<fn(int) -> int> callbacks;
+}
+
+impl Named for Person {
+    string function name() {
+        return "person";
+    }
+}
+
+impl<T> Named for Boxed<T> {
+    string function name() {
+        return "boxed";
+    }
+}
+
+struct Boxed<T> {
+    public T value;
+}
+
+int function use_members(Person p, Context ctx) {
+    let int a = ctx.register;
+    let int b = ctx.mut;
+    let int c = ctx.borrow;
+    let int d = ctx.owned;
+    return p.value + a + b + c + d;
+}
+
+int function main() {
+    let Person p = Person { value: 1, callbacks: list.list_new<fn(int) -> int>(0) };
+    return p.value;
+}
