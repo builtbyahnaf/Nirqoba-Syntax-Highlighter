@@ -1,0 +1,108 @@
+module ownership_managed;
+
+struct Node {
+    int value;
+    managed<Node> next;
+}
+
+struct Cell {
+    int tag;
+    managed<Node> node;
+}
+
+struct Arena {
+    public owned ptr Node head;
+    public int count;
+}
+
+impl Drop for Cell {
+    void function drop() {
+        print(self.tag);
+    }
+}
+
+int function peek(managed<Node> node) {
+    return node[0].value;
+}
+
+managed<Node> function create_graph() {
+    var first = array.allocate<Node>(1);
+    var second = array.allocate<Node>(1);
+    first[0].value = 42;
+    second[0].value = 42;
+    first[0].next = second;
+    second[0].next = first;
+    return first;
+}
+
+void function raise_score(borrow mut ptr Node g, int amount) {
+    (*g).value += amount;
+}
+
+int function read_score(borrow ptr Node g) {
+    return (*g).value;
+}
+
+void function keep_node(owned ptr Node node) {
+    print((*node).value);
+}
+
+int function sum_values(readonly int& source) {
+    return source;
+}
+
+owned ptr Node function make_node(int value) {
+    var owned ptr Node node = memory.allocate<Node>(sizeof(Node));
+    (*node).value = value;
+    (*node).next = nullptr;
+    return node;
+}
+
+int function main() {
+    var Node node = Node { value: 1, next: nullptr };
+    raise_score(&node, 10);
+    let int score = read_score(&node);
+
+    var ptr Node held = &node;
+    (*held).value += 1;
+
+    register let int base = 40;
+    register var int step = 0;
+    while (step < 2) {
+        step += 1;
+    }
+
+    var Cell cell = Cell { tag: 1, node: nullptr };
+    cell.node = array.allocate<Node>(1);
+    cell.node[0].value = 42;
+    gc.collect();
+
+    let int managed_pos = peek(cell.node);
+    print(managed_pos);
+
+    var allocated = array.allocate<Cell>(2);
+    allocated[0].tag = 1;
+    allocated[0].node = array.allocate<Node>(1);
+    allocated[0].node[0].value = 42;
+    gc.collect();
+    drop.in_place<Cell>(&cell);
+
+    let managed<Node> graph = create_graph();
+    gc.set_threshold(1);
+    gc.enable();
+    var first = graph;
+    gc.collect();
+    print(first[0].next[0].value);
+    gc.disable();
+
+    var Arena arena = Arena { head: nullptr, count: 0 };
+    print(arena.count);
+    var owned ptr Node owned = make_node(3);
+    keep_node(owned);
+
+    var int[3] values = [1, 2, 3];
+    readonly int[3]& view = values;
+    print(sum_values(view[0]));
+    print(base + step + score + allocated[0].node[0].value);
+    return 0;
+}

@@ -1,0 +1,105 @@
+module nested_declarations;
+
+import list;
+import result;
+
+type Handle = ptr void;
+type Pair<T> = Box<T>;
+
+@repr(C)
+struct Point {
+    public int32 x;
+    public int32 y;
+}
+
+struct Box<T> {
+    T value;
+}
+
+class Counter {
+    private int count;
+
+    public static function new(int start) -> Counter {
+        return Counter { count: start };
+    }
+
+    public int function next() {
+        self.count = self.count + 1;
+        return self.count;
+    }
+
+    public int function bump_by(int amount) {
+        int function helper(int delta) {
+            return self.count + delta;
+        }
+        self.count = helper(amount);
+        return self.count;
+    }
+}
+
+interface Sized {
+    int function size();
+}
+
+impl Sized for Point {
+    int function size() {
+        return 8;
+    }
+}
+
+enum Shape {
+    Circle(int),
+    Rect(int, int),
+    Point
+}
+
+int function area(Shape s) {
+    return match s {
+        Shape.Circle(r) if r > 0 => r * r * 3,
+        Shape.Circle(r) => 0,
+        Shape.Rect(w, h) => w * h,
+        Shape.Point => 0
+    };
+}
+
+int function kind(Shape s) {
+    switch (s) {
+        case Shape.Circle(int r): {
+            return r;
+        }
+        case Shape.Rect(int w, int h): {
+            return w * h;
+        }
+        case Shape.Point: {
+            return 0;
+        }
+    }
+}
+
+int function outer(int value) {
+    int function inner(int delta) {
+        if (delta <= 0) {
+            return value;
+        }
+        return value + inner(delta - 1);
+    }
+    return inner(3);
+}
+
+int function main() {
+    let Point p = Point { x: 1, y: 2 };
+    let int origin = 0;
+    let Box<int> box = Box<int> { value: 7 };
+    let Pair<int> paired = Box<int> { value: 9 };
+    let Counter counter = Counter.new(origin);
+    print(counter.next());
+    print(counter.bump_by(5));
+
+    let Shape circle = Shape.Circle(3);
+    let Shape rect = Shape.Rect(4, 5);
+    let Shape point = Shape.Point;
+    print(area(circle) + area(rect) + area(point));
+    print(kind(circle) + kind(rect) + kind(point));
+    print(outer(1) + p.x + p.y + box.value + paired.value);
+    return 0;
+}

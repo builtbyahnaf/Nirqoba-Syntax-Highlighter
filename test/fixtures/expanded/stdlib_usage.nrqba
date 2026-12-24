@@ -1,0 +1,150 @@
+module stdlib_usage;
+
+import math;
+import math3d;
+import list;
+import hashmap;
+import option;
+import text_map;
+import random;
+import terminal;
+
+const uint64 FNV_EMPTY = 0xCBF29CE484222325;
+
+bool function approx(float a, float b, float eps) {
+    let float d = a - b;
+    let float abs_d = d < (0.0 as float) ? ((0.0 as float) - d) : d;
+    return abs_d <= eps;
+}
+
+math3d.Vec3 function orbit_point(float angle, float radius) {
+    let float x = (radius * math.cos(angle)) as float;
+    let float z = (radius * math.sin(angle)) as float;
+    return math3d.vec3_new(x, 0.0 as float, z);
+}
+
+int function main() {
+    // math3d: vectors, matrices and Vulkan projection helpers.
+    let math3d.Vec3 x_axis = math3d.vec3_new(1.0 as float, 0.0 as float, 0.0 as float);
+    let math3d.Vec3 y_axis = math3d.vec3_new(0.0 as float, 1.0 as float, 0.0 as float);
+    let math3d.Vec3 z_axis = math3d.vec3_cross(x_axis, y_axis);
+    let math3d.Vec3 offset = math3d.vec3_sub(x_axis, y_axis);
+    let math3d.Vec3 negated = math3d.vec3_neg(offset);
+    let math3d.Vec3 scaled = math3d.vec3_scale(negated, 2.0 as float);
+    let math3d.Vec3 added = math3d.vec3_add(scaled, x_axis);
+    let math3d.Vec3 unit = math3d.vec3_normalize(math3d.vec3_new(3.0 as float, 4.0 as float, 0.0 as float));
+    let math3d.Vec3 blended = math3d.vec3_lerp(x_axis, y_axis, 0.5 as float);
+    let math3d.Vec3 orbit = orbit_point(0.5 as float, 2.0 as float);
+    let float dist = math3d.vec3_distance(x_axis, y_axis);
+    let float length_sq = math3d.vec3_length_sq(added);
+    let float dot = math3d.vec3_dot(unit, x_axis);
+    print(approx(z_axis.z, 1.0 as float, 0.001 as float) && approx(math3d.vec3_length(unit), 1.0 as float, 0.001 as float));
+    print(approx(dot, 0.6 as float, 0.001 as float) && dist > 0.0 as float && length_sq > 0.0 as float);
+    print(approx(orbit.y, 0.0 as float, 0.001 as float) && blended.x > 0.0 as float);
+
+    var math3d.Mat4 model = math3d.mat4_identity();
+    model = math3d.mat4_mul(model, math3d.mat4_translate(math3d.vec3_new(2.0 as float, 3.0 as float, 4.0 as float)));
+    model = math3d.mat4_mul(model, math3d.mat4_rotate_y(0.5 as float));
+    model = math3d.mat4_mul(model, math3d.mat4_rotate_axis(y_axis, 0.25 as float));
+    model = math3d.mat4_mul(model, math3d.mat4_rotate_x(0.1 as float));
+    model = math3d.mat4_mul(model, math3d.mat4_rotate_z(0.1 as float));
+    model = math3d.mat4_mul(model, math3d.mat4_scale(math3d.vec3_new(2.0 as float, 2.0 as float, 2.0 as float)));
+    let math3d.Mat4 zeroed = math3d.mat4_zero();
+    let math3d.Mat4 with_entry = math3d.mat4_set(model, 0, 0, 1.0 as float);
+    let float entry = math3d.mat4_get(with_entry, 0, 0);
+    let math3d.Mat4 transposed = math3d.mat4_transpose(model);
+    let math3d.Vec4 projected = math3d.mat4_mul_vec4(model, math3d.vec4_from_vec3(blended, 1.0 as float));
+    let math3d.Vec4 summed = math3d.vec4_add(projected, math3d.vec4_scale(projected, 0.5 as float));
+    let math3d.Vec4 normalized = math3d.vec4_normalize(summed);
+    let float w_dot = math3d.vec4_dot(normalized, projected);
+    let float w_len = math3d.vec4_length(projected);
+    let math3d.Vec4 origin = math3d.vec4_new(0.0 as float, 0.0 as float, 0.0 as float, 1.0 as float);
+    let math3d.Mat4 proj = math3d.perspective_vk(
+        (math.HALF_PI) as float,
+        (16.0 as float) / (9.0 as float),
+        0.1 as float,
+        100.0 as float
+    );
+    let math3d.Mat4 view = math3d.look_at_vk(
+        math3d.vec3_new(0.0 as float, 0.0 as float, 3.0 as float),
+        math3d.vec3_zero(),
+        y_axis
+    );
+    print(entry > 0.0 as float && w_dot > 0.0 as float && w_len > 0.0 as float);
+    print(transposed.data[0] >= 0.0 as float && zeroed.data[0] == 0.0 as float);
+    print(proj.data[5] < 0.0 as float && math3d.mat4_mul_vec4(view, origin).z < 0.0 as float);
+
+    // random: deterministic Xoshiro256** PRNG, hashing and shuffle.
+    var random.Rng rng = random.Rng.from_seed(1337 as uint64);
+    let uint64 word = rng.next_u64();
+    let uint32 half = rng.next_u32();
+    let int pick = rng.range(10, 20);
+    let int64 bounded = rng.next_int(10 as int64, 20 as int64);
+    let double unit_f = rng.next_float();
+    let double alias_f = rng.next_double();
+    let double range_f = rng.next_float_range(-5.0, 5.0);
+    let bool coin = rng.next_bool(0.5);
+    let uint64 mixed = random.splitmix64(word);
+    let uint64 stream_seed = random.Rng.with_stream(42 as uint64, 7 as uint64).next_u64();
+    let int legacy = random.Rng.new(42 as uint64).next_int(0 as int64, 9 as int64) as int;
+    let uint64 text_hash = random.fnv1a_64("foobar");
+    var list.List<uint8> fbytes = list.list_new<uint8>(6);
+    list.list_push<uint8>(&fbytes, 102 as uint8);
+    list.list_push<uint8>(&fbytes, 111 as uint8);
+    list.list_push<uint8>(&fbytes, 111 as uint8);
+    list.list_push<uint8>(&fbytes, 98 as uint8);
+    list.list_push<uint8>(&fbytes, 97 as uint8);
+    list.list_push<uint8>(&fbytes, 114 as uint8);
+    let uint64 bytes_hash = random.fnv1a_64_bytes(&fbytes);
+    print(mixed != (0 as uint64) && stream_seed != (0 as uint64) && half != (0 as uint32));
+    print(pick >= 10 && pick < 20 && bounded >= (10 as int64) && bounded <= (20 as int64));
+    print(unit_f >= 0.0 && unit_f < 1.0 && alias_f >= 0.0 && range_f >= -5.0 && range_f < 5.0);
+    print(coin || !coin);
+    print(random.Rng.from_entropy().next_float() >= 0.0);
+    print(text_hash != FNV_EMPTY && bytes_hash == text_hash && legacy >= 0 && legacy <= 9);
+
+    var list.List<int> deck = list.list_new<int>(16);
+    var int k = 1;
+    while (k <= 16) {
+        list.list_push<int>(&deck, k);
+        k = k + 1;
+    }
+    rng.shuffle_ints(&deck);
+    random.shuffle<int>(&rng, &deck);
+    let int top = list.list_get<int>(&deck, 0);
+    print(top >= 1 && top <= 16);
+
+    // text_map: string-keyed facade over HashMap<string, V>.
+    var ptr hashmap.HashMap<string, int> ages = memory.allocate<hashmap.HashMap<string, int>>(sizeof(hashmap.HashMap<string, int>));
+    (*ages).entries = memory.allocate<hashmap.MapEntry<string, int>>(sizeof(hashmap.MapEntry<string, int>) * 8);
+    (*ages).capacity = 8;
+    (*ages).count = 0;
+    print(text_map.text_map_put<int>(ages, "ada", 36));
+    print(text_map.text_map_put<int>(ages, "grace", 45));
+    print(text_map.text_map_get_or<int>(ages, "ada", -1));
+    print(text_map.text_map_contains<int>(ages, "grace"));
+    let option.Option<int> found = text_map.text_map_get<int>(ages, "ada");
+    print(text_map.text_map_len<int>(ages));
+    print(found.is_some());
+
+    // terminal: controller setup, ANSI output and key polling scaffold.
+    var terminal.Terminal term = terminal.Terminal.new();
+    let bool tty = term.is_tty();
+    let bool raw = term.enable_raw_mode();
+    term.clear_screen();
+    term.hide_cursor();
+    term.move_cursor(1 as int32, 1 as int32);
+    term.set_fg_rgb(28 as int32, 74 as int32, 194 as int32);
+    term.set_bg_rgb(5 as int32, 24 as int32, 74 as int32);
+    term.write_ansi("\e[1mNirqoba\e[0m");
+    term.reset_style();
+    term.show_cursor();
+    term.flush();
+    let terminal.KeyEvent ev = term.poll_key();
+    let terminal.KeyEvent empty = terminal.KeyEvent.empty();
+    let bool handled = ev.is_present() && ev.is_key_down() && empty.key_code() == (0 as uint16);
+    print(handled && ev.modifiers() >= (0 as uint32) && tty && raw);
+    print(ev.character() != ' ');
+    term.disable_raw_mode();
+    return 0;
+}

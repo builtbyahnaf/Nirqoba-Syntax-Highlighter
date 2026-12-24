@@ -1,0 +1,119 @@
+module generics;
+
+interface Describable {
+    string function label();
+}
+
+interface Sized {
+    int function size();
+}
+
+interface Into<T> {
+    T function into(T fallback);
+}
+
+struct Tag {
+    int n;
+}
+
+impl Describable for Tag {
+    string function label() {
+        return "tag";
+    }
+}
+
+impl Sized for Tag {
+    int function size() {
+        return 7;
+    }
+}
+
+struct Box<T> where T: Describable + Sized {
+    T value;
+}
+
+class Holder<T> where T: Describable + Sized {
+    private T value;
+
+    public static function new(T value) -> Holder<T> {
+        return Holder<T> { value: value };
+    }
+
+    public function get() -> T {
+        return self.value;
+    }
+
+    public function replace(T next) -> T {
+        var T previous = self.value;
+        self.value = next;
+        return previous;
+    }
+}
+
+enum Maybe<T> where T: Describable + Sized {
+    Some(T),
+    None
+}
+
+T function reveal<T>(T value) where T: Describable + Sized {
+    print(value.label());
+    print(value.size());
+    return value;
+}
+
+comptime T function identity<T>(T value) {
+    return value;
+}
+
+comptime int function add_n<const N: int>(int x) {
+    return x + N;
+}
+
+int function maybe_n(Maybe<Tag> value) {
+    switch (value) {
+        case Maybe.Some(v): {
+            return v.n;
+        }
+        case Maybe.None: {
+            return -1;
+        }
+    }
+}
+
+int function read(Into<int> value) {
+    return value.into(0);
+}
+
+impl<T> Into<T> for Box<T> {
+    T function into(T fallback) {
+        return self.value;
+    }
+}
+
+int function main() {
+    let Tag tag = Tag { n: 4 };
+    let Tag echoed = reveal<Tag>(tag);
+    let Box<Tag> box = Box<Tag> { value: tag };
+    print(box.value.label());
+    let Tag revealed = box.into(tag);
+
+    let Holder<Tag> holder = Holder<Tag>.new(tag);
+    print(holder.get().label());
+    print(holder.replace(echoed).n);
+
+    let Maybe<Tag> some = Maybe.Some(tag);
+    let Maybe<Tag> none = Maybe.None;
+    print(maybe_n(some) + maybe_n(none));
+
+    let Box<int> first = Box<int> { value: 7 };
+    print(first.into(0));
+    print(read(first));
+    print(first.value + revealed.n);
+
+    const int A = identity<int>(9);
+    const int B = identity(7);
+    const int C = add_n<4>(9);
+    static_assert(C == 13, "comptime generic instance matches");
+    print(A + B + C);
+    return 0;
+}

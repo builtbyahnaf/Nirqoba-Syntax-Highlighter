@@ -1,0 +1,208 @@
+module realistic_app;
+
+import list;
+import result;
+import string;
+
+// A small task board application combining the main language features:
+// interfaces and impls, generics with compound bounds, closures, ownership
+// qualifiers, error handling, match/switch, propagation and structured
+// concurrency.
+
+interface Identifiable {
+    int function id();
+}
+
+interface Describable {
+    string function label();
+}
+
+enum Priority {
+    Low,
+    Normal,
+    High
+}
+
+enum TaskError {
+    EmptyTitle,
+    UnknownTask,
+    StoreFull
+}
+
+struct Task {
+    int task_id;
+    string_owned title;
+    Priority priority;
+    bool done;
+}
+
+impl Identifiable for Task {
+    int function id() {
+        return self.task_id;
+    }
+}
+
+impl Describable for Task {
+    string function label() {
+        return self.title;
+    }
+}
+
+class Store<T> where T: Identifiable + Describable {
+    private list.List<T> items;
+    public int next_id;
+
+    public static function new() -> Store<T> {
+        return Store<T> {
+            items: list.list_new<T>(16),
+            next_id: 1
+        };
+    }
+
+    public int function add(T item) -> int {
+        list.list_push<T>(&self.items, item);
+        self.next_id = self.next_id + 1;
+        return self.next_id - 1;
+    }
+
+    public int function count() -> int {
+        return list.list_len<T>(&self.items);
+    }
+
+    public result.Result<T, TaskError> function get(int index) {
+        if (index < 0 || index >= list.list_len<T>(&self.items)) {
+            return result.err(TaskError.UnknownTask);
+        }
+        return result.ok(list.list_get<T>(&self.items, index));
+    }
+}
+
+Priority function parse_priority(string text) {
+    if (string.starts_with(text, "high")) {
+        return Priority.High;
+    }
+    if (string.starts_with(text, "low")) {
+        return Priority.Low;
+    }
+    return Priority.Normal;
+}
+
+string function priority_name(Priority priority) {
+    return match priority {
+        Priority.Low => "low",
+        Priority.Normal => "normal",
+        Priority.High => "high"
+    };
+}
+
+int function priority_rank(Priority priority) {
+    switch (priority) {
+        case Priority.Low: {
+            return 0;
+        }
+        case Priority.Normal: {
+            return 1;
+        }
+        case Priority.High: {
+            return 2;
+        }
+    }
+}
+
+result.Result<Task, TaskError> function make_task(int id, string_owned title, Priority priority) {
+    if (title.length == 0) {
+        return result.err(TaskError.EmptyTitle);
+    }
+    return result.ok(Task {
+        task_id: id,
+        title: title,
+        priority: priority,
+        done: false
+    });
+}
+
+result.Result<int, TaskError> function build_task(Store<Task> store, string_owned title, Priority priority) {
+    let result.Result<Task, TaskError> created = make_task(store.next_id, title, priority);
+    let Task task = propagate created;
+    return result.ok(store.add(task));
+}
+
+int function count_done(list.List<Task> tasks) {
+    var count = 0;
+    var index = 0;
+    while (index < list.list_len<Task>(&tasks)) {
+        let Task task = list.list_get<Task>(&tasks, index);
+        if (task.done) {
+            count += 1;
+        }
+        index += 1;
+    }
+    return count;
+}
+
+void function print_first(Store<Task> store) {
+    let result.Result<Task, TaskError> loaded = store.get(0);
+    let Task first = attempt loaded fetch_error {
+        error_type EmptyTitle OR UnknownTask OR StoreFull: fallback Task {
+            task_id: 0,
+            title: "none",
+            priority: Priority.Low,
+            done: true
+        };
+    };
+    print(first.label());
+}
+
+async int function producer(Channel<int> ch) {
+    bool first = await channel.send(ch, 41);
+    bool second = await channel.send(ch, 42);
+    channel.close(ch);
+    return 1;
+}
+
+int function drain(Channel<int> ch) {
+    var total = 0;
+    var value = 0;
+    task_scope {
+        Task<int> p = launch producer(ch);
+        while (await channel.receive(ch, &value)) {
+            total = total + value;
+        }
+        let int code = await p;
+        print(code);
+    }
+    return total;
+}
+
+int function main() {
+    var Store<Task> store = Store<Task>.new();
+    register let int base_id = 100;
+    let Priority high = parse_priority("high");
+    let Priority low = parse_priority("low");
+
+    let int first = attempt build_task(store, "write parser", high) fetch_error {
+        error_type EmptyTitle OR UnknownTask OR StoreFull: fallback 0;
+    };
+    let int second = attempt build_task(store, "review docs", low) fetch_error {
+        error_type EmptyTitle OR UnknownTask OR StoreFull: fallback 0;
+    };
+    print(first + second + base_id);
+
+    let Task seed = Task { task_id: 1, title: "seed", priority: Priority.Normal, done: false };
+    var list.List<Task> tasks = list.list_new<Task>(4);
+    list.list_push<Task>(&tasks, seed);
+    let fn(Task) -> bool is_high = fn (task: Task) -> bool {
+        return task.priority == Priority.High;
+    };
+    print(is_high(seed));
+    print(priority_name(high) + priority_name(low));
+    print(priority_rank(high) + priority_rank(low));
+    print(count_done(tasks));
+
+    var ch = channel.create<int>(2);
+    defer channel.release(ch);
+    print(drain(ch));
+    print(store.count() > 0);
+    print_first(store);
+    return 0;
+}

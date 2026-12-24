@@ -1,0 +1,57 @@
+module comments_literals;
+
+// A line comment mentioning keywords: module app; import list; struct Broken {
+/* A block comment with * stars, / slashes and fake code:
+   let int x = "unterminated inside comment; propagate 0..=3;
+   managed<Node> manual ptr Node; */
+
+/**
+ * Documentation comment for `LITERAL_SAMPLES`.
+ * Supports escapes such as \n and \t inside prose.
+ */
+const string LITERAL_SAMPLES = "hello\nworld\e\x1b\t\"quoted\"";
+
+const string UNICODE_TEXT = "Nirqoba — λ-calculus — 日本語";
+
+const char LETTER = 'A';
+const char ESCAPED_NEWLINE = '\n';
+const char ESCAPED_ESC = '\e';
+const char HEX_CHAR = '\x41';
+
+const int DECIMAL = 1_000_000;
+const int HEX_VALUE = 0xDEAD_BEEF;
+const int BINARY_VALUE = 0b1010_0101;
+const uint64 BIG_VALUE = 0xCBF29CE484222325;
+const double SCIENTIFIC = 1.5e-3;
+const float FLOAT_VALUE = 3.14 as float;
+
+// Keywords and operators inside strings must not be highlighted as syntax.
+const string NOT_KEYWORDS = "let int manual = propagate 0..=3; // not a comment";
+const string NOT_A_COMMENT = "/* not a block comment */";
+
+// Nested-looking comment markers: block comments do not nest.
+/* outer /* inner */ const int AFTER_COMMENT = 1;
+
+const int NEGATIVE = -42;
+const bool FLAGS = true && !false;
+
+bool function matches_a(char c) {
+    return c == 'a' || c == '\t' || c == '\'';
+}
+
+int function main() {
+    let string escaped = "line one\nline two\ttabbed\r\nreturn";
+    let string raw_hex = "\x41\x42\x43";
+    let string empty = "";
+    let char quote = '"';
+    let char backslash = '\\';
+    print(LITERAL_SAMPLES);
+    print(UNICODE_TEXT);
+    print(escaped + raw_hex + empty);
+    print(matches_a(LETTER) && matches_a(ESCAPED_NEWLINE) && matches_a(ESCAPED_ESC) && matches_a(HEX_CHAR));
+    print(quote == '"' && backslash == '\\' && LETTER != ESCAPED_NEWLINE);
+    print(DECIMAL + HEX_VALUE + BINARY_VALUE + NEGATIVE);
+    print(BIG_VALUE != (0 as uint64) && SCIENTIFIC < 1.0 && FLOAT_VALUE > 3.0 as float);
+    print(NOT_KEYWORDS != NOT_A_COMMENT && AFTER_COMMENT == 1 && (FLAGS || !FLAGS));
+    return 0;
+}
