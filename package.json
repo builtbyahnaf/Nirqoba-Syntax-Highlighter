@@ -1,8 +1,8 @@
 {
   "name": "nirqoba-syntax-highlighter",
   "displayName": "Nirqoba",
-  "description": "Offline Nirqoba language support for VS Code: syntax highlighting, outline, navigation, safe rename, completion, hover help and local structural diagnostics.",
-  "version": "0.7.0",
+  "description": "Offline Nirqoba language support for VS Code: syntax highlighting, outline, navigation, safe rename, completion, hover help and configurable local structural and declaration diagnostics.",
+  "version": "0.8.0",
   "publisher": "nirqoba",
   "license": "MIT",
   "icon": "icon.png",
