@@ -432,6 +432,33 @@ test('quick fixes ignore keywords in comments and strings', () => {
   assert.deepEqual(ambiguous.fixes, []);
 });
 
+test('quick fixes stay exact on large diagnostic-heavy documents', () => {
+  const units = 120;
+  const parts = ['module app;'];
+  for (let index = 0; index < units; index += 1) {
+    parts.push(`public public int function value_${index}() { return ${index}; }`);
+    parts.push(`int function pair_${index}(int first, , int second) { return first; }`);
+  }
+  const text = parts.join('\n');
+  const { diagnostics, fixes } = fixesFor(text);
+  assert.equal(diagnostics.length, units * 2);
+  assert.equal(fixes.length, units * 2);
+  assert.equal(fixes[0].code, 'NRQ1009');
+  assert.equal(fixes.at(-1).code, 'NRQ1012');
+
+  const fixed = applyEdits(text, fixes.flatMap((fix) => fix.edits));
+  const expected = parts
+    .map((line) =>
+      line
+        .replace('public public', 'public')
+        .replace('int first, , int second', 'int first, int second')
+    )
+    .join('\n');
+  assert.equal(fixed, expected);
+  assert.deepEqual(analyze(fixed), []);
+  assert.deepEqual(buildQuickFixes(buildSymbolIndex(fixed), analyze(fixed)), []);
+});
+
 test('repeated duplicate visibility fixes converge to clean source', () => {
   let text = 'module app;\npublic public public int function value() { return 1; }';
   const rounds = [];
