@@ -22,6 +22,7 @@ const {
   invalidateDocument
 } = require('./documentState');
 const { buildQuickFixes } = require('./quickFixes');
+const { CATALOG } = require('./diagnosticCatalog');
 
 const DIAGNOSTIC_SEVERITY = {
   error: vscode.DiagnosticSeverity.Error,
@@ -278,6 +279,26 @@ function rangesOverlap(left, right) {
   );
 }
 
+function diagnosticAllowedByOptions(diagnostic, options) {
+  const code =
+    typeof diagnostic.code === 'string'
+      ? diagnostic.code
+      : diagnostic.code && typeof diagnostic.code.value === 'string'
+        ? diagnostic.code.value
+        : undefined;
+  const entry = code ? CATALOG[code] : undefined;
+  if (!entry) {
+    return false;
+  }
+  if (options[entry.category] === false) {
+    return false;
+  }
+  if (entry.severity === 'information' && options.showInformation === false) {
+    return false;
+  }
+  return true;
+}
+
 class NirqobaCodeActionProvider {
   provideCodeActions(document, range, context) {
     if (!isNirqobaDocument(document)) {
@@ -290,10 +311,13 @@ class NirqobaCodeActionProvider {
 
     const contextDiagnostics =
       context && Array.isArray(context.diagnostics) ? context.diagnostics : [];
-    let diagnostics = contextDiagnostics;
-    let fromContext = true;
-    if (diagnostics.length === 0) {
-      fromContext = false;
+    let diagnostics = contextDiagnostics.filter(
+      (diagnostic) =>
+        diagnosticAllowedByOptions(diagnostic, options) &&
+        (!range || rangesOverlap(diagnostic.range, range))
+    );
+    let fromContext = diagnostics.length > 0;
+    if (diagnostics.length === 0 && contextDiagnostics.length === 0) {
       const cached = getDocumentDiagnostics(document, options);
       diagnostics = range
         ? cached.filter((diagnostic) => rangesOverlap(diagnostic.range, range))
