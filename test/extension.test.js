@@ -144,6 +144,19 @@ class WorkspaceEdit {
   }
 }
 
+class CodeAction {
+  constructor(title, kind) {
+    this.title = title;
+    this.kind = kind;
+    this.edit = undefined;
+    this.diagnostics = undefined;
+  }
+}
+
+const CodeActionKind = {
+  QuickFix: { value: 'quickfix' }
+};
+
 const SymbolKind = {
   Module: 1,
   Object: 2,
@@ -182,6 +195,8 @@ const fakeVscode = {
   Hover,
   Location,
   WorkspaceEdit,
+  CodeAction,
+  CodeActionKind,
   SymbolKind,
   CompletionItemKind,
   Diagnostic,
@@ -229,6 +244,10 @@ const fakeVscode = {
     },
     registerRenameProvider(selector, provider) {
       registrations.push({ type: 'rename', selector, provider });
+      return { dispose() {} };
+    },
+    registerCodeActionsProvider(selector, provider, metadata) {
+      registrations.push({ type: 'codeActions', selector, provider, metadata });
       return { dispose() {} };
     }
   },
@@ -344,7 +363,7 @@ test('activation registers local providers without network or child processes', 
   extension.activate(context);
   workspaceDocuments.length = 0;
 
-  assert.equal(context.subscriptions.length, 12);
+  assert.equal(context.subscriptions.length, 13);
   assert.deepEqual(
     diagnosticCalls.filter((call) => call.type === 'set').map((call) => call.diagnostics.map((item) => item.code)),
     [['NRQ1001']]
@@ -358,8 +377,12 @@ test('activation registers local providers without network or child processes', 
   );
   assert.deepEqual(
     registrations.map((entry) => entry.type),
-    ['symbols', 'completion', 'hover', 'definition', 'references', 'rename']
+    ['symbols', 'completion', 'hover', 'definition', 'references', 'rename', 'codeActions']
   );
+  const codeActionsRegistration = registrations.find((entry) => entry.type === 'codeActions');
+  assert.deepEqual(codeActionsRegistration.metadata, {
+    providedCodeActionKinds: [CodeActionKind.QuickFix]
+  });
 
   for (const registration of registrations) {
     assert.deepEqual(registration.selector, { language: 'nirqoba' });
@@ -907,6 +930,181 @@ test('configuration changes refresh open documents, reuse indexes and stay isola
       workspaceHandlers.close(second);
     }
   });
+});
+
+function offsetInText(text, position) {
+  let line = 0;
+  let offset = 0;
+  while (line < position.line && offset < text.length) {
+    if (text.charCodeAt(offset) === 10) {
+      line += 1;
+    }
+    offset += 1;
+  }
+  return Math.min(offset + position.character, text.length);
+}
+
+function applyWorkspaceEdits(text, edits) {
+  const resolved = edits
+    .map((edit) => ({
+      start: offsetInText(text, edit.range.start),
+      end: offsetInText(text, edit.range.end),
+      newText: edit.newText
+    }))
+    .sort((left, right) => right.start - left.start);
+  let result = text;
+  for (const edit of resolved) {
+    result = result.slice(0, edit.start) + edit.newText + result.slice(edit.end);
+  }
+  return result;
+}
+
+test('code action provider offers exact quick fixes linked to published diagnostics', () => {
+  const provider = registrations.find((entry) => entry.type === 'codeActions').provider;
+  const uri = { scheme: 'file', fsPath: 'file:///quickfix-linked.nrqba' };
+  const text = 'module app;\npublic public int function value() { return 1; }';
+  const document = makeDocument(text, { uri });
+
+  workspaceHandlers.open(document);
+  const published = diagnosticCollection.states.get(uri);
+  assert.deepEqual(published.map((diagnostic) => diagnostic.code), ['NRQ1009']);
+
+  const actions = provider.provideCodeActions(document, published[0].range, {
+    diagnostics: published
+  });
+  assert.equal(actions.length, 1);
+  assert.equal(actions[0].title, "Remove duplicate visibility modifier 'public'");
+  assert.deepEqual(actions[0].kind, CodeActionKind.QuickFix);
+  assert.deepEqual(actions[0].diagnostics, [published[0]]);
+  assert.equal(actions[0].edit.edits.length, 1);
+  assert.equal(actions[0].edit.edits[0].uri, uri);
+  assert.equal(
+    applyWorkspaceEdits(text, actions[0].edit.edits),
+    'module app;\npublic int function value() { return 1; }'
+  );
+  workspaceHandlers.close(document);
+});
+
+test('code action provider returns actions for multiple diagnostics and falls back to cached ranges', () => {
+  const provider = registrations.find((entry) => entry.type === 'codeActions').provider;
+  const uri = { scheme: 'file', fsPath: 'file:///quickfix-multiple.nrqba' };
+  const text = [
+    'module app;',
+    'public public int function value() { return 1; }',
+    'owned shared ptr int p = nullptr;'
+  ].join('\n');
+  const document = makeDocument(text, { uri });
+
+  workspaceHandlers.open(document);
+  const published = diagnosticCollection.states.get(uri);
+  assert.deepEqual(published.map((diagnostic) => diagnostic.code), ['NRQ1009', 'NRQ1017']);
+
+  const range = new Range(0, 0, 2, 30);
+  const actions = provider.provideCodeActions(document, range, { diagnostics: published });
+  assert.deepEqual(actions.map((action) => action.title), [
+    "Remove duplicate visibility modifier 'public'",
+    "Remove conflicting ownership qualifier 'shared'"
+  ]);
+  assert.equal(
+    applyWorkspaceEdits(text, actions[0].edit.edits),
+    text.replace('public public', 'public')
+  );
+  assert.equal(
+    applyWorkspaceEdits(text, actions[1].edit.edits),
+    text.replace('shared ptr', 'ptr')
+  );
+
+  const fallback = provider.provideCodeActions(document, published[1].range, {
+    diagnostics: []
+  });
+  assert.equal(fallback.length, 1);
+  assert.equal(fallback[0].diagnostics, undefined);
+  assert.equal(
+    applyWorkspaceEdits(text, fallback[0].edit.edits),
+    text.replace('shared ptr', 'ptr')
+  );
+
+  const none = provider.provideCodeActions(document, new Range(0, 0, 0, 5), {
+    diagnostics: []
+  });
+  assert.deepEqual(none, []);
+  workspaceHandlers.close(document);
+});
+
+test('code action provider skips non-Nirqoba, disabled and unsupported diagnostics', () => {
+  const provider = registrations.find((entry) => entry.type === 'codeActions').provider;
+  const other = makeDocument('module app;\npublic public int x = 1;', {
+    languageId: 'plaintext',
+    uri: { scheme: 'file', fsPath: 'file:///quickfix-other.txt' }
+  });
+  assert.deepEqual(provider.provideCodeActions(other, new Range(0, 0, 1, 20), { diagnostics: [] }), []);
+
+  const uri = { scheme: 'file', fsPath: 'file:///quickfix-disabled.nrqba' };
+  const text = 'module app;\nint function dup() { return 1; }\nint function dup() { return 2; }';
+  const document = makeDocument(text, { uri });
+  workspaceHandlers.open(document);
+  const duplicateDiagnostic = diagnosticCollection.states.get(uri)[0];
+  assert.equal(duplicateDiagnostic.code, 'NRQ2001');
+  assert.deepEqual(
+    provider.provideCodeActions(document, duplicateDiagnostic.range, {
+      diagnostics: [duplicateDiagnostic]
+    }),
+    []
+  );
+
+  const visibilityText = 'module app;\npublic public int function value() { return 1; }';
+  const visibilityUri = { scheme: 'file', fsPath: 'file:///quickfix-disabled-visible.nrqba' };
+  const visibilityDocument = makeDocument(visibilityText, { uri: visibilityUri });
+  workspaceHandlers.open(visibilityDocument);
+  const visibilityDiagnostic = diagnosticCollection.states.get(visibilityUri)[0];
+  try {
+    configurationValues['diagnostics.enabled'] = false;
+    assert.deepEqual(
+      provider.provideCodeActions(visibilityDocument, visibilityDiagnostic.range, {
+        diagnostics: [visibilityDiagnostic]
+      }),
+      []
+    );
+  } finally {
+    configurationValues['diagnostics.enabled'] = true;
+    workspaceHandlers.close(document);
+    workspaceHandlers.close(visibilityDocument);
+  }
+});
+
+test('quick fix availability refreshes after edits without stale actions', () => {
+  const provider = registrations.find((entry) => entry.type === 'codeActions').provider;
+  const uri = { scheme: 'file', fsPath: 'file:///quickfix-refresh.nrqba' };
+  const broken = 'module app;\npublic public int function value() { return 1; }';
+  const fixed = 'module app;\npublic int function value() { return 1; }';
+  const document = makeVersionedDocument(broken, { uri });
+
+  workspaceHandlers.open(document);
+  const before = diagnosticCollection.states.get(uri)[0];
+  const actionsBefore = provider.provideCodeActions(document, before.range, {
+    diagnostics: [before]
+  });
+  assert.equal(actionsBefore.length, 1);
+
+  document.replaceText(fixed);
+  workspaceHandlers.change({ document });
+  assert.deepEqual(diagnosticCollection.states.get(uri), []);
+  assert.deepEqual(provider.provideCodeActions(document, before.range, { diagnostics: [] }), []);
+
+  document.replaceText('module app;\nint function missing { return 1; }');
+  workspaceHandlers.change({ document });
+  const missing = diagnosticCollection.states.get(uri);
+  assert.deepEqual(missing.map((diagnostic) => diagnostic.code), ['NRQ1012']);
+  const actionsAfter = provider.provideCodeActions(document, missing[0].range, {
+    diagnostics: missing
+  });
+  assert.equal(actionsAfter.length, 1);
+  assert.equal(actionsAfter[0].title, "Add missing parameter list '()'");
+  assert.equal(
+    applyWorkspaceEdits(document.getText(), actionsAfter[0].edit.edits),
+    'module app;\nint function missing() { return 1; }'
+  );
+  workspaceHandlers.close(document);
 });
 
 test('closed documents release their cache state and reopen fresh', () => {

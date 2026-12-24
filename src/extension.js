@@ -21,6 +21,7 @@ const {
   getDocumentDiagnostics,
   invalidateDocument
 } = require('./documentState');
+const { buildQuickFixes } = require('./quickFixes');
 
 const DIAGNOSTIC_SEVERITY = {
   error: vscode.DiagnosticSeverity.Error,
@@ -266,6 +267,55 @@ class NirqobaRenameProvider {
   }
 }
 
+function comparePositions(left, right) {
+  return left.line - right.line || left.character - right.character;
+}
+
+function rangesOverlap(left, right) {
+  return (
+    comparePositions(left.start, right.end) <= 0 &&
+    comparePositions(right.start, left.end) <= 0
+  );
+}
+
+class NirqobaCodeActionProvider {
+  provideCodeActions(document, range, context) {
+    if (!isNirqobaDocument(document)) {
+      return [];
+    }
+    const options = readDiagnosticOptions(document);
+    if (options.enabled === false) {
+      return [];
+    }
+
+    const contextDiagnostics =
+      context && Array.isArray(context.diagnostics) ? context.diagnostics : [];
+    let diagnostics = contextDiagnostics;
+    let fromContext = true;
+    if (diagnostics.length === 0) {
+      fromContext = false;
+      const cached = getDocumentDiagnostics(document, options);
+      diagnostics = range
+        ? cached.filter((diagnostic) => rangesOverlap(diagnostic.range, range))
+        : cached;
+    }
+
+    const state = getDocumentAnalysis(document);
+    return buildQuickFixes(state.index, diagnostics).map((fix) => {
+      const action = new vscode.CodeAction(fix.title, vscode.CodeActionKind.QuickFix);
+      const edit = new vscode.WorkspaceEdit();
+      for (const item of fix.edits) {
+        edit.replace(document.uri, toRange(item.range), item.newText);
+      }
+      action.edit = edit;
+      if (fromContext && fix.diagnostic) {
+        action.diagnostics = [fix.diagnostic];
+      }
+      return action;
+    });
+  }
+}
+
 function renderDocumentation(doc) {
   const markdown = new vscode.MarkdownString();
   markdown.appendMarkdown(`**${doc.label}** — ${doc.detail}\n\n${doc.summary}`);
@@ -361,6 +411,11 @@ function activate(context) {
     vscode.languages.registerRenameProvider(
       selector,
       new NirqobaRenameProvider()
+    ),
+    vscode.languages.registerCodeActionsProvider(
+      selector,
+      new NirqobaCodeActionProvider(),
+      { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }
     )
   );
 
