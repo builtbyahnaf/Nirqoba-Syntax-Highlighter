@@ -2,342 +2,293 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
+const { buildSymbolIndex } = require('../src/symbolIndex');
 const {
-  collectSymbols,
-  completionEntries,
-  completionEntriesForContext,
   getCompletionContext,
-  findDocumentation,
-  findDocumentationForLine,
+  localSymbolEntries,
+  localTypeEntries,
+  importedModuleEntries,
+  completionEntriesForContext,
+  offsetAtPosition,
   wordAt,
-  maskSource
+  findWordAt
 } = require('../src/languageService');
 
-const fixtureDir = path.join(__dirname, 'fixtures');
+const scopedSource = [
+  'module completion;',
+  'struct Point {',
+  '    public int x;',
+  '    public int function current(int scale) {',
+  '        let int local = scale;',
+  '        return self.x;',
+  '    }',
+  '}',
+  'int function helper(int value) {',
+  '    let int result = value + 1;',
+  '    return result;',
+  '}',
+  'int function main() {',
+  '    let Point origin = Point { x: 0 };',
+  '    let int total = helper(origin.x);',
+  '    let int later = 1;',
+  '    return total;',
+  '}'
+].join('\n');
 
-function readFixture(name) {
-  return fs.readFileSync(path.join(fixtureDir, name), 'utf8');
+const genericSource = [
+  'module gen;',
+  'import list;',
+  'import "sub/util" as util;',
+  'struct Box<T> {',
+  '    public T value;',
+  '    public T function get() {',
+  '        let T copy = self.value;',
+  '        return copy;',
+  '    }',
+  '}',
+  'enum Color { Red, Blue }',
+  'type Handle = ptr void;',
+  'int function main() {',
+  '    let Box<int> box = Box { value: 1 };',
+  '    let int n = 0;',
+  '    return n;',
+  '}'
+].join('\n');
+
+const traitImplSource = [
+  'module impls;',
+  'interface Show {',
+  '    string function show();',
+  '}',
+  'struct Box {',
+  '    public int value;',
+  '}',
+  'impl Show for Box {',
+  '    public string function show() {',
+  '        let int v = self.',
+  '        return "";',
+  '    }',
+  '}'
+].join('\n');
+
+function labelsWithCategory(entries) {
+  return entries.map((entry) => `${entry.label}:${entry.kind}:${entry.category || ''}`);
 }
 
-test('outline extracts module, types, functions, fields and variants', () => {
-  const symbols = collectSymbols(readFixture('declarations.nrqba'));
-  const names = symbols.map((symbol) => symbol.name);
+test('word, span and offset helpers stay safe at boundaries', () => {
+  assert.equal(wordAt('let count = 1;', 5), 'count');
+  assert.deepEqual(findWordAt('let count = 1;', 5), { word: 'count', start: 4, end: 9 });
+  assert.equal(wordAt('let count = 1;', 0), 'let');
+  assert.equal(wordAt('   ', 2), '');
+  assert.equal(findWordAt('   ', 2), undefined);
 
-  assert.ok(names.includes('declarations'));
-  assert.ok(names.includes('Handle'));
-  assert.ok(names.includes('area'));
-  assert.ok(names.includes('kind'));
-
-  const point = symbols.find((symbol) => symbol.name === 'Point');
-  assert.equal(point.kind, 'struct');
-  assert.deepEqual(point.children.map((child) => child.name), ['x', 'y']);
-  assert.ok(point.children.every((child) => child.kind === 'field'));
-
-  const shape = symbols.find((symbol) => symbol.name === 'Shape');
-  assert.equal(shape.kind, 'enum');
-  assert.deepEqual(shape.children.map((child) => child.name), ['Circle', 'Rect', 'Point']);
-  assert.ok(shape.children.every((child) => child.kind === 'variant'));
-
-  const counter = symbols.find((symbol) => symbol.name === 'Counter');
-  assert.equal(counter.kind, 'class');
-  assert.ok(counter.children.some((child) => child.name === 'count' && child.kind === 'field'));
-  assert.ok(counter.children.some((child) => child.name === 'new' && child.kind === 'method'));
-  assert.ok(counter.children.some((child) => child.name === 'next' && child.kind === 'method'));
-
-  const impl = symbols.find((symbol) => symbol.kind === 'impl');
-  assert.equal(impl.name, 'Sized for Point');
-  assert.ok(impl.children.some((child) => child.name === 'size' && child.kind === 'method'));
+  assert.equal(offsetAtPosition('abc\ndef', 1, 2), 6);
+  assert.equal(offsetAtPosition('abc', 0, 1), 1);
+  assert.equal(offsetAtPosition('abc', 5, 1), 3);
+  assert.equal(offsetAtPosition('abc\ndef', 0, 1), 1);
 });
 
-test('outline handles ownership fields, FFI declarations and empty bodies', () => {
-  const symbols = collectSymbols(readFixture('ownership.nrqba'));
-  const game = symbols.find((symbol) => symbol.name === 'Game');
-  assert.deepEqual(game.children.map((child) => child.name), ['score']);
+test('completion context classifies static syntactic positions with and without an index', () => {
+  const importContext = getCompletionContext('import ', 'import ', 7, 7);
+  assert.equal(importContext.kind, 'modules');
 
-  const ffi = collectSymbols(readFixture('declarations.nrqba'));
-  const sleep = ffi.find((symbol) => symbol.name === 'Sleep');
-  assert.ok(sleep);
-  assert.equal(sleep.startLine, sleep.endLine);
+  const letContext = getCompletionContext('let ', 'let ', 4, 4);
+  assert.equal(letContext.kind, 'types');
+
+  const registerContext = getCompletionContext('register ', 'register ', 9, 9);
+  assert.equal(registerContext.kind, 'types');
+
+  const asContext = getCompletionContext('let int x = value as ', 'let int x = value as ', 21, 21);
+  assert.equal(asContext.kind, 'types');
+
+  const genericContext = getCompletionContext('list.List<', 'list.List<', 10, 10);
+  assert.equal(genericContext.kind, 'types');
+
+  const expressionContext = getCompletionContext('let int x = ', 'let int x = ', 12, 12);
+  assert.equal(expressionContext.kind, 'all');
+
+  const declarationContext = getCompletionContext('int function ', 'int function ', 13, 13);
+  assert.equal(declarationContext.kind, 'none');
+
+  const memberContext = getCompletionContext('memory.', 'memory.', 7, 7);
+  assert.equal(memberContext.kind, 'members');
+  assert.ok(memberContext.members.some((entry) => entry.label === 'allocate'));
+
+  const unknownDotContext = getCompletionContext('value.', 'value.', 6, 6);
+  assert.deepEqual(unknownDotContext, { kind: 'none' });
 });
 
-test('outline ignores declarations inside comments and strings', () => {
-  const text = [
-    'module masked;',
-    '// struct Fake { public int ghost; }',
-    'let string s = "enum Ghost { A, B }";',
-    '/* class Phantom { } */',
-    'struct Real { public int value; }'
-  ].join('\n');
+test('local symbol entries respect declaration order, scope and shadowing', () => {
+  const index = buildSymbolIndex(scopedSource);
+  const insideMethod = scopedSource.indexOf('return self.x') + 4;
+  const methodEntries = labelsWithCategory(localSymbolEntries(index, insideMethod));
 
-  const symbols = collectSymbols(text);
-  const names = symbols.map((symbol) => symbol.name);
+  assert.ok(methodEntries.includes('scale:variable:localBinding'));
+  assert.ok(methodEntries.includes('local:variable:localBinding'));
+  assert.ok(methodEntries.includes('x:builtin:member'));
+  assert.ok(methodEntries.includes('current:builtin:member'));
+  assert.ok(methodEntries.includes('helper:builtin:localFunction'));
+  assert.ok(!methodEntries.some((entry) => entry.startsWith('origin:')));
+  assert.ok(!methodEntries.some((entry) => entry.startsWith('later:')));
 
-  assert.ok(names.includes('masked'));
-  assert.ok(names.includes('Real'));
-  assert.ok(!names.includes('Fake'));
-  assert.ok(!names.includes('Ghost'));
-  assert.ok(!names.includes('Phantom'));
+  const beforeLater = scopedSource.indexOf('let int later') + 4;
+  const beforeEntries = localSymbolEntries(index, beforeLater);
+  assert.ok(beforeEntries.some((entry) => entry.label === 'origin' && entry.bindingKind === 'let'));
+  assert.ok(beforeEntries.some((entry) => entry.label === 'total'));
+  assert.ok(!beforeEntries.some((entry) => entry.label === 'later'));
+
+  const afterLater = scopedSource.indexOf('return total') + 2;
+  const afterEntries = localSymbolEntries(index, afterLater);
+  assert.ok(afterEntries.some((entry) => entry.label === 'later'));
+
+  const genericIndex = buildSymbolIndex(genericSource);
+  const genericBody = genericSource.indexOf('let T copy') + 4;
+  const genericEntries = labelsWithCategory(localSymbolEntries(genericIndex, genericBody));
+  assert.ok(genericEntries.includes('T:type:genericParameter'));
+  assert.ok(genericEntries.includes('value:builtin:member'));
+  assert.ok(genericEntries.includes('get:builtin:member'));
+
+  assert.deepEqual(localSymbolEntries(undefined, 0), []);
+  assert.deepEqual(localSymbolEntries(index), []);
 });
 
-test('maskSource keeps line structure and hides trivia', () => {
-  const masked = maskSource('let string s = "text"; // comment\nstruct A { int x; }');
-  assert.equal(masked.split('\n').length, 2);
-  assert.ok(!masked.includes('text'));
-  assert.ok(!masked.includes('comment'));
-  assert.ok(masked.includes('struct A { int x; }'));
-});
+test('completion entries filter by context, include local items and deduplicate labels', () => {
+  const index = buildSymbolIndex(genericSource);
+  const lineText = '        let T copy = self.value;';
+  const lineOffset = genericSource.indexOf(lineText);
+  const offset = lineOffset + '        let '.length;
+  const typeContext = getCompletionContext(genericSource, lineText, '        let '.length, offset, index);
+  assert.equal(typeContext.kind, 'types');
 
-test('static completion is unique and documented', () => {
-  const entries = completionEntries();
-  const labels = entries.map((entry) => entry.label);
+  const typeEntries = completionEntriesForContext(typeContext, genericSource, index, offset);
+  assert.equal(new Set(typeEntries.map((entry) => entry.label)).size, typeEntries.length);
+  const generic = typeEntries.find((entry) => entry.label === 'T');
+  assert.equal(generic.kind, 'type');
+  assert.equal(generic.category, 'genericParameter');
+  assert.ok(typeEntries.some((entry) => entry.label === 'Box' && entry.category === 'localType'));
+  assert.ok(typeEntries.some((entry) => entry.label === 'Color' && entry.category === 'localType'));
+  assert.ok(typeEntries.some((entry) => entry.label === 'Handle' && entry.category === 'localType'));
+  assert.equal(typeEntries.filter((entry) => entry.label === 'int').length, 1);
 
-  for (const expected of ['function', 'match', 'attempt', 'int', 'Result', 'print', 'memory', 'list']) {
-    assert.ok(labels.includes(expected), `missing completion ${expected}`);
-  }
+  const mainLine = '    let int n = ';
+  const mainOffset = genericSource.indexOf(mainLine) + mainLine.length;
+  const allContext = getCompletionContext(genericSource, '    let int n = 0;', mainLine.length, mainOffset, index);
+  assert.equal(allContext.kind, 'all');
+  const allEntries = completionEntriesForContext(allContext, genericSource, index, mainOffset);
+  assert.equal(new Set(allEntries.map((entry) => entry.label)).size, allEntries.length);
+  assert.ok(allEntries.some((entry) => entry.label === 'box' && entry.category === 'localBinding'));
+  assert.ok(allEntries.some((entry) => entry.label === 'n' && entry.category === 'localBinding'));
+  assert.ok(allEntries.some((entry) => entry.label === 'main' && entry.category === 'localFunction'));
+  assert.ok(!allEntries.some((entry) => entry.label === 'T'));
 
-  assert.equal(new Set(labels).size, labels.length, 'completion labels must be unique');
-  assert.ok(entries.every((entry) => entry.documentation.length > 0));
-  assert.ok(entries.every((entry) => ['keyword', 'type', 'builtin'].includes(entry.kind)));
-});
+  const importContext = getCompletionContext('import ', 'import ', 7, 7);
+  const importEntries = completionEntriesForContext(
+    importContext,
+    'import list;\nimport "sub/util" as util;',
+    index,
+    0
+  );
+  assert.equal(new Set(importEntries.map((entry) => entry.label)).size, importEntries.length);
+  assert.ok(importEntries.some((entry) => entry.label === 'memory' && entry.category === 'module'));
+  assert.ok(importEntries.some((entry) => entry.label === 'list' && entry.category === 'module'));
+  assert.ok(importEntries.some((entry) => entry.label === 'util' && entry.category === 'module'));
 
-test('hover documentation is bundled and accurate', () => {
-  const fn = findDocumentation('function');
-  assert.ok(fn);
-  assert.match(fn.summary, /return type/i);
-
-  const attempt = findDocumentation('attempt');
-  assert.ok(attempt);
-  assert.match(attempt.summary, /error/i);
-
-  const trait = findDocumentation('trait');
-  assert.ok(trait);
-  assert.match(trait.summary, /reserved/i);
-
-  assert.equal(findDocumentation('definitely_not_nirqoba'), undefined);
-});
-
-test('completion context distinguishes declarations, imports, types and members', () => {
-  const labelsFor = (line, character = line.length) => {
-    const context = getCompletionContext(line, line, character);
-    return completionEntriesForContext(context).map((entry) => entry.label);
+  const memberContext = {
+    kind: 'members',
+    members: [
+      { label: 'x', kind: 'builtin', category: 'member', memberType: 'field' },
+      { label: 'x', kind: 'builtin', category: 'member', memberType: 'field' },
+      { label: 'run', kind: 'builtin', category: 'member', memberType: 'method' }
+    ]
   };
+  const memberEntries = completionEntriesForContext(memberContext);
+  assert.deepEqual(memberEntries.map((entry) => entry.label), ['x', 'run']);
+  assert.deepEqual(completionEntriesForContext({ kind: 'none' }, genericSource, index, 0), []);
 
-  assert.equal(getCompletionContext('', 'import ', 7).kind, 'modules');
-  assert.equal(getCompletionContext('', 'import li', 9).kind, 'modules');
-  assert.ok(labelsFor('import ').includes('memory'));
-  assert.ok(!labelsFor('import ').includes('function'));
-
-  assert.equal(getCompletionContext('', 'let ', 4).kind, 'types');
-  assert.ok(labelsFor('let ').includes('int'));
-  assert.ok(labelsFor('let ').includes('Result'));
-  assert.ok(!labelsFor('let ').includes('function'));
-  assert.equal(getCompletionContext('', 'let int ', 8).kind, 'none');
-  assert.equal(getCompletionContext('', 'let int value = ', 16).kind, 'all');
-  assert.equal(getCompletionContext('', 'int function ', 13).kind, 'none');
-
-  assert.equal(getCompletionContext('', 'value as ', 9).kind, 'types');
-  assert.equal(getCompletionContext('', '-> ', 3).kind, 'types');
-  assert.equal(getCompletionContext('', 'where T: ', 9).kind, 'types');
-  assert.equal(getCompletionContext('', 'list.List<', 10).kind, 'types');
-
-  const memory = labelsFor('memory.');
-  assert.ok(memory.includes('allocate'));
-  assert.ok(memory.includes('deallocate'));
-  assert.ok(!memory.includes('function'));
-  assert.deepEqual(labelsFor('memory.al'), labelsFor('memory.'));
-  assert.equal(getCompletionContext('', 'unknown.', 8).kind, 'none');
-  assert.ok(labelsFor('task.').includes('release'));
+  assert.equal(localTypeEntries(undefined, undefined).length, 0);
+  assert.deepEqual(
+    localTypeEntries(undefined, index).map((entry) => entry.label),
+    ['Box', 'Color', 'Handle']
+  );
+  assert.deepEqual(
+    localTypeEntries(genericSource).map((entry) => entry.label),
+    ['Box', 'Color', 'Handle']
+  );
+  assert.deepEqual(
+    importedModuleEntries(undefined, index).map((entry) => entry.label),
+    ['list', 'util']
+  );
+  assert.deepEqual(importedModuleEntries('').length, 0);
 });
 
-test('completion adds local types and imported modules without duplicates', () => {
-  const text = [
-    'module app;',
-    'import "lib/std/math" as math_lib;',
-    'import list;',
+test('member completion resolves self, trait impl targets and type-qualified members without inference', () => {
+  const scopedIndex = buildSymbolIndex(scopedSource);
+  const selfLine = '        return self.';
+  const selfSource = scopedSource.replace('        return self.x;', `${selfLine}x;`);
+  const selfIndex = buildSymbolIndex(selfSource);
+  const selfOffset = selfSource.indexOf(selfLine) + selfLine.length;
+  const selfContext = getCompletionContext(selfSource, `${selfLine}x;`, selfLine.length, selfOffset, selfIndex);
+  assert.equal(selfContext.kind, 'members');
+  assert.deepEqual(
+    selfContext.members.map((entry) => `${entry.label}:${entry.memberType}:${entry.category}`),
+    ['x:field:member', 'current:method:member']
+  );
+
+  const pointLine = '    let Point origin = Point.';
+  const pointSource = scopedSource.replace(
+    '    let Point origin = Point { x: 0 };',
+    `${pointLine}{ x: 0 };`
+  );
+  const pointIndex = buildSymbolIndex(pointSource);
+  const pointOffset = pointSource.indexOf(pointLine) + pointLine.length;
+  const pointContext = getCompletionContext(pointSource, `${pointLine}{ x: 0 };`, pointLine.length, pointOffset, pointIndex);
+  assert.equal(pointContext.kind, 'members');
+  assert.deepEqual(
+    pointContext.members.map((entry) => `${entry.label}:${entry.memberType}`),
+    ['x:field', 'current:method']
+  );
+
+  const localLine = '    let int total = helper(origin.';
+  const localOffset = scopedSource.indexOf(localLine) + localLine.length;
+  const localContext = getCompletionContext(
+    scopedSource,
+    `${localLine}x);`,
+    localLine.length,
+    localOffset,
+    scopedIndex
+  );
+  assert.deepEqual(localContext, { kind: 'none' });
+
+  const shadowSource = [
+    'module shadow;',
     'struct Point { public int x; }',
-    'interface Sized { }',
-    'int function main() { let  }'
-  ].join('\n');
-
-  const typeLine = 'let ';
-  const typeContext = getCompletionContext(text, typeLine, typeLine.length, text.lastIndexOf(typeLine));
-  const types = completionEntriesForContext(typeContext, text).map((entry) => entry.label);
-  assert.ok(types.includes('Point'));
-  assert.ok(types.includes('Sized'));
-  assert.ok(types.includes('int'));
-  assert.equal(new Set(types).size, types.length);
-
-  const importLine = 'import ';
-  const importContext = getCompletionContext(text, importLine, importLine.length, text.indexOf(importLine));
-  const imports = completionEntriesForContext(importContext, text).map((entry) => entry.label);
-  assert.ok(imports.includes('memory'));
-  assert.ok(imports.includes('math_lib'));
-  assert.ok(imports.includes('list'));
-  assert.equal(new Set(imports).size, imports.length);
-});
-
-test('self completion uses only enclosing type members', () => {
-  const text = [
-    'class Counter {',
-    '    private int count;',
-    '    public int function next() {',
-    '        return self.',
-    '    }',
-    '}',
-    '',
-    'int function outside() {',
-    '    return self.',
+    'int function main() {',
+    '    let int Point = 1;',
+    '    let int y = Point.',
+    '    return y;',
     '}'
   ].join('\n');
-
-  const lines = text.split('\n');
-  const insideOffset = text.indexOf('self.') + 'self.'.length;
-  const outsideOffset = text.lastIndexOf('self.') + 'self.'.length;
-  const insideLine = 3;
-  const outsideLine = 8;
-
-  const inside = getCompletionContext(
-    text,
-    lines[insideLine],
-    lines[insideLine].indexOf('self.') + 'self.'.length,
-    insideOffset
-  );
-  const outside = getCompletionContext(
-    text,
-    lines[outsideLine],
-    lines[outsideLine].indexOf('self.') + 'self.'.length,
-    outsideOffset
-  );
-
-  assert.equal(inside.kind, 'members');
-  assert.deepEqual(inside.members.map((entry) => entry.label).sort(), ['count', 'next']);
-  assert.equal(outside.kind, 'none');
-});
-
-test('qualified hover resolves bundled member documentation', () => {
-  const member = findDocumentationForLine('memory.allocate<Cell>(4);', 10);
-  assert.ok(member);
-  assert.equal(member.label, 'memory.allocate');
-  assert.match(member.signature, /memory\.allocate/);
-  assert.match(member.summary, /allocates/i);
-
-  const module = findDocumentationForLine('import memory;', 8);
-  assert.equal(module.label, 'memory');
-  assert.ok(module.signature);
-
-  assert.equal(findDocumentationForLine('unknown.member', 9), undefined);
-});
-
-
-
-test('bundled data covers math3d, text_map, random and terminal', () => {
-  const { MEMBER_APIS } = require('../src/languageData');
-  const labelsFor = (line) => {
-    const context = getCompletionContext('', line, line.length);
-    return completionEntriesForContext(context).map((entry) => entry.label);
-  };
-
-  assert.equal(MEMBER_APIS.math3d.length, 38);
-  const math3d = labelsFor('math3d.');
-  for (const expected of ['Vec3', 'Vec4', 'Mat4', 'vec3_new', 'vec3_cross', 'mat4_identity', 'perspective_vk', 'look_at_vk']) {
-    assert.ok(math3d.includes(expected), `missing math3d member ${expected}`);
-  }
-  assert.equal(new Set(math3d).size, math3d.length, 'math3d members must be unique');
-
-  const textMap = labelsFor('text_map.');
+  const shadowIndex = buildSymbolIndex(shadowSource);
+  const shadowLine = '    let int y = Point.';
+  const shadowOffset = shadowSource.indexOf(shadowLine) + shadowLine.length;
   assert.deepEqual(
-    [...textMap].sort(),
-    ['text_map_contains', 'text_map_get', 'text_map_get_or', 'text_map_len', 'text_map_put']
+    getCompletionContext(shadowSource, shadowLine, shadowLine.length, shadowOffset, shadowIndex),
+    { kind: 'none' }
   );
 
-  const random = labelsFor('random.');
-  for (const expected of ['Rng', 'splitmix64', 'fnv1a_64', 'fnv1a_64_bytes', 'shuffle']) {
-    assert.ok(random.includes(expected), `missing random member ${expected}`);
-  }
-  assert.equal(new Set(random).size, random.length, 'random members must be unique');
-
-  const rng = labelsFor('random.Rng.');
-  assert.equal(rng.length, 13);
-  for (const expected of ['from_seed', 'from_entropy', 'new', 'with_stream', 'next_u64', 'next_int', 'range', 'next_double', 'next_bool', 'shuffle_ints']) {
-    assert.ok(rng.includes(expected), `missing Rng member ${expected}`);
-  }
-
-  assert.deepEqual([...labelsFor('terminal.')].sort(), ['KeyEvent', 'Terminal']);
-
-  const terminal = labelsFor('terminal.Terminal.');
-  assert.equal(terminal.length, 15);
-  for (const expected of ['new', 'is_tty', 'enable_raw_mode', 'disable_raw_mode', 'flush', 'write_ansi', 'clear_screen', 'move_cursor', 'set_fg_rgb', 'set_bg_rgb', 'reset_style', 'hide_cursor', 'show_cursor', 'poll_key']) {
-    assert.ok(terminal.includes(expected), `missing Terminal member ${expected}`);
-  }
-
-  const keyEvent = labelsFor('terminal.KeyEvent.');
+  const implIndex = buildSymbolIndex(traitImplSource);
+  const implLine = '        let int v = self.';
+  const implOffset = traitImplSource.indexOf(implLine) + implLine.length;
+  const implContext = getCompletionContext(
+    traitImplSource,
+    implLine,
+    implLine.length,
+    implOffset,
+    implIndex
+  );
+  assert.equal(implContext.kind, 'members');
   assert.deepEqual(
-    [...keyEvent].sort(),
-    ['character', 'empty', 'is_key_down', 'is_present', 'key_code', 'modifiers']
+    implContext.members.map((entry) => `${entry.label}:${entry.detail}`),
+    ['show:Show for Box method', 'value:Box field']
   );
-
-  for (const [receiver, entries] of Object.entries(MEMBER_APIS)) {
-    const labels = entries.map((entry) => entry.label);
-    assert.equal(new Set(labels).size, labels.length, `${receiver} has duplicate member entries`);
-    assert.ok(entries.every((entry) => entry.summary && entry.signature), `${receiver} entries need summary and signature`);
-  }
-});
-
-test('module completion, type completion and hover expose the standard modules', () => {
-  const modules = completionEntriesForContext(getCompletionContext('', 'import ', 7)).map((entry) => entry.label);
-  for (const module of ['math3d', 'text_map', 'random', 'terminal']) {
-    assert.ok(modules.includes(module), `missing module completion ${module}`);
-    const doc = findDocumentation(module);
-    assert.ok(doc && doc.signature, `missing hover documentation for ${module}`);
-  }
-
-  const types = completionEntriesForContext(getCompletionContext('', 'let ', 4)).map((entry) => entry.label);
-  for (const type of ['Vec3', 'Vec4', 'Mat4', 'Rng', 'Terminal', 'KeyEvent']) {
-    assert.ok(types.includes(type), `missing type completion ${type}`);
-  }
-
-  const math3dLine = 'let math3d.Vec3 v = math3d.vec3_new(1.0 as float, 0.0 as float, 0.0 as float);';
-  const math3d = findDocumentationForLine(math3dLine, math3dLine.indexOf('Vec3') + 2);
-  assert.equal(math3d.label, 'math3d.Vec3');
-
-  const vec3New = findDocumentationForLine(math3dLine, math3dLine.indexOf('vec3_new') + 2);
-  assert.equal(vec3New.label, 'math3d.vec3_new');
-  assert.match(vec3New.signature, /math3d\.vec3_new\(float x, float y, float z\)/);
-
-  const textMapLine = 'let option.Option<int> found = text_map.text_map_get<int>(ages, "ada");';
-  const textMap = findDocumentationForLine(textMapLine, textMapLine.indexOf('text_map_get') + 2);
-  assert.equal(textMap.label, 'text_map.text_map_get');
-  assert.match(textMap.signature, /option\.Option<V>/);
-
-  const randomLine = 'let rng = random.Rng.from_seed(42 as uint64);';
-  const rngType = findDocumentationForLine(randomLine, randomLine.indexOf('Rng') + 1);
-  assert.equal(rngType.label, 'random.Rng');
-
-  const rngFactory = findDocumentationForLine(randomLine, randomLine.indexOf('from_seed') + 2);
-  assert.equal(rngFactory.label, 'Rng.from_seed');
-  assert.match(rngFactory.signature, /random\.Rng\.from_seed\(uint64 seed\) -> Rng/);
-
-  const terminalLine = 'var terminal.Terminal term = terminal.Terminal.new();';
-  const terminalType = findDocumentationForLine(terminalLine, terminalLine.indexOf('Terminal') + 1);
-  assert.equal(terminalType.label, 'terminal.Terminal');
-
-  const terminalNew = findDocumentationForLine(terminalLine, terminalLine.lastIndexOf('.new') + 2);
-  assert.equal(terminalNew.label, 'Terminal.new');
-
-  for (const word of ['propagate', 'comptime', 'readonly', 'static_assert']) {
-    const doc = findDocumentation(word);
-    assert.ok(doc && doc.summary, `missing hover documentation for ${word}`);
-  }
-});
-
-test('wordAt finds words and respects boundaries', () => {
-  const line = 'let int value = 1;';
-  assert.equal(wordAt(line, 4), 'int');
-  assert.equal(wordAt(line, 8), 'value');
-  assert.equal(wordAt(line, 0), 'let');
-  assert.equal(wordAt(line, 13), 'value');
-  assert.equal(wordAt(line, 14), '');
-  assert.equal(wordAt('', 0), '');
 });

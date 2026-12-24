@@ -177,6 +177,14 @@ function getCompletionContext(text, lineText, character, offset = offsetAtPositi
     return { kind: 'types' };
   }
 
+  if (
+    /(?:^|\W)(?:as|ptr|owned|shared|managed|manual|borrow(?:\s+mut)?(?:\s+ptr)?|where\s+[A-Za-z_][A-Za-z0-9_]*\s*:|->)\s*$/.test(
+      prefix
+    )
+  ) {
+    return { kind: 'types' };
+  }
+
   const declarationMatch = /\b(?:let|var|const)\s+(.*)$/.exec(prefix);
   if (declarationMatch) {
     const raw = declarationMatch[1];
@@ -194,14 +202,6 @@ function getCompletionContext(text, lineText, character, offset = offsetAtPositi
       return { kind: 'types' };
     }
     return { kind: 'none' };
-  }
-
-  if (
-    /(?:^|\W)(?:as|ptr|owned|shared|managed|manual|borrow(?:\s+mut)?(?:\s+ptr)?|where\s+[A-Za-z_][A-Za-z0-9_]*\s*:|->)\s*$/.test(
-      prefix
-    )
-  ) {
-    return { kind: 'types' };
   }
 
   const lastOpen = prefix.lastIndexOf('<');
