@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { tokenize, parseSymbols, maskSource } = require('../src/parser');
+const { tokenize, parseDocument, parseSymbols, maskSource } = require('../src/parser');
 
 function names(symbols) {
   return symbols.map((symbol) => symbol.name);
@@ -302,4 +302,61 @@ test('deeply nested and large files stay responsive', () => {
   assert.ok(find(largeSymbols, 'compute_399'));
   assert.ok(elapsed < 5000, `large input took ${elapsed.toFixed(0)} ms`);
   assert.ok(large.split('\n').length > 1000);
+});
+
+test('bracket matching recovers without pairing across a mismatched closer', () => {
+  const text = [
+    'module mismatch;',
+    'int function f() { let int x = ([)]; }',
+    'int function g() { return 1; }'
+  ].join('\n');
+  const parsed = parseDocument(text);
+  const values = (index) => parsed.codeTokens[index].value;
+  const pairs = [...parsed.bracketMatches.entries()]
+    .filter(([open, close]) => open < close)
+    .map(([open, close]) => `${values(open)}${values(close)}`)
+    .sort();
+
+  assert.ok(pairs.includes('()'));
+  assert.ok(pairs.includes('{}'));
+  const functions = parsed.symbols.map((symbol) => symbol.name);
+  assert.deepEqual(functions, ['mismatch', 'f', 'g']);
+
+  // The inner '(' before '[' pairs with the ')' and the outer function braces stay paired.
+  const openParen = parsed.codeTokens.findIndex((token, index) => index > 7 && token.value === '(');
+  const closeParen = parsed.codeTokens.findIndex((token, index) => index > openParen && token.value === ')');
+  assert.equal(parsed.bracketMatches.get(openParen), closeParen);
+
+  const openBrace = parsed.codeTokens.findIndex((token) => token.value === '{');
+  const closeBrace = parsed.codeTokens.findIndex((token, index) => index > openBrace && token.value === '}'
+    && parsed.bracketMatches.get(openBrace) === index);
+  assert.ok(closeBrace > openBrace);
+});
+
+test('deeply nested struct declarations parse without stack overflow', () => {
+  const depth = 4000;
+  const parts = ['module deep;'];
+  for (let level = 0; level < depth; level += 1) {
+    parts.push(`struct S${level} {`);
+  }
+  parts.push('public int value;');
+  for (let level = 0; level < depth; level += 1) {
+    parts.push('}');
+  }
+  const text = parts.join('\n');
+
+  let symbols;
+  assert.doesNotThrow(() => {
+    symbols = parseSymbols(text);
+  });
+  assert.equal(symbols.length, 2);
+  const top = find(symbols, 'S0');
+  assert.ok(top);
+  let current = top;
+  for (let level = 1; level < depth; level += 1) {
+    assert.equal(current.children.length, 1);
+    current = current.children[0];
+    assert.equal(current.name, `S${level}`);
+  }
+  assert.ok(current.children.some((child) => child.name === 'value'));
 });

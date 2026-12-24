@@ -114,9 +114,20 @@ function tokenize(text) {
         if (current === 92) {
           if (index + 1 < length && text.charCodeAt(index + 1) === 10) {
             line += 1;
-            lineStart = index + 2;
+            index += 2;
+            lineStart = index;
+          } else if (
+            index + 1 < length &&
+            text.charCodeAt(index + 1) === 13 &&
+            index + 2 < length &&
+            text.charCodeAt(index + 2) === 10
+          ) {
+            line += 1;
+            index += 3;
+            lineStart = index;
+          } else {
+            index = Math.min(index + 2, length);
           }
-          index = Math.min(index + 2, length);
         } else if (current === quote) {
           index += 1;
           break;
@@ -193,35 +204,66 @@ function tokenize(text) {
 
 function matchBrackets(tokens) {
   const matches = new Map();
-  const stacks = {
-    '{': [],
-    '(': [],
-    '[': []
+  const stack = [];
+  const openers = {
+    '{': '}',
+    '(': ')',
+    '[': ']'
   };
   const closers = {
     '}': '{',
     ')': '(',
     ']': '['
   };
+  const recoveredClosers = new Map();
 
-  tokens.forEach((token, index) => {
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
     if (token.type !== 'punctuation') {
-      return;
+      continue;
     }
-    if (stacks[token.value]) {
-      stacks[token.value].push(index);
-      return;
+    if (openers[token.value]) {
+      stack.push(index);
+      continue;
     }
     const opener = closers[token.value];
     if (!opener) {
-      return;
+      continue;
     }
-    const openIndex = stacks[opener].pop();
-    if (openIndex !== undefined) {
-      matches.set(openIndex, index);
-      matches.set(index, openIndex);
+    const recovered = recoveredClosers.get(token.value) || 0;
+    if (recovered > 0) {
+      recoveredClosers.set(token.value, recovered - 1);
+      continue;
     }
-  });
+    if (stack.length === 0) {
+      continue;
+    }
+    const top = stack[stack.length - 1];
+    if (tokens[top].value === opener) {
+      stack.pop();
+      matches.set(top, index);
+      matches.set(index, top);
+      continue;
+    }
+    let match = -1;
+    for (let cursor = stack.length - 1; cursor >= 0; cursor -= 1) {
+      if (tokens[stack[cursor]].value === opener) {
+        match = cursor;
+        break;
+      }
+    }
+    if (match === -1) {
+      continue;
+    }
+    for (let cursor = stack.length - 1; cursor > match; cursor -= 1) {
+      const closer = openers[tokens[stack[cursor]].value];
+      recoveredClosers.set(closer, (recoveredClosers.get(closer) || 0) + 1);
+    }
+    const openIndex = stack[match];
+    matches.set(openIndex, index);
+    matches.set(index, openIndex);
+    stack.length = match;
+  }
 
   return matches;
 }
@@ -560,7 +602,7 @@ function addFieldMember(container, statement, semicolon) {
   );
 }
 
-function addStructMembers(container, tokens, open, close) {
+function addStructMembers(container, tokens, matches, open, close) {
   let depth = 0;
   let statementStartIndex = open + 1;
 
@@ -568,6 +610,14 @@ function addStructMembers(container, tokens, open, close) {
     const token = tokens[index];
 
     if (token.value === '{') {
+      if (depth === 0) {
+        const matchedClose = matches.get(index);
+        if (matchedClose !== undefined && matchedClose > index && matchedClose <= close) {
+          index = matchedClose;
+          statementStartIndex = matchedClose + 1;
+          continue;
+        }
+      }
       depth += 1;
       continue;
     }
@@ -629,11 +679,17 @@ function addEnumMembers(container, tokens, matches, open, close) {
 }
 
 function sortSymbols(symbols) {
-  symbols.sort(
-    (left, right) => left.startOffset - right.startOffset || left.selection.start.character - right.selection.start.character
-  );
-  for (const symbol of symbols) {
-    sortSymbols(symbol.children);
+  const stack = [symbols];
+  while (stack.length > 0) {
+    const list = stack.pop();
+    list.sort(
+      (left, right) => left.startOffset - right.startOffset || left.selection.start.character - right.selection.start.character
+    );
+    for (const symbol of list) {
+      if (symbol.children.length > 0) {
+        stack.push(symbol.children);
+      }
+    }
   }
   return symbols;
 }
@@ -647,15 +703,19 @@ function parseTokens(allTokens) {
   const roots = buildHierarchy(declarations);
 
   const containers = [];
-  const visit = (symbols) => {
-    for (const symbol of symbols) {
-      if (CONTAINER_KINDS.has(symbol.kind)) {
-        containers.push(symbol);
-      }
-      visit(symbol.children);
+  const stack = [];
+  for (let index = roots.length - 1; index >= 0; index -= 1) {
+    stack.push(roots[index]);
+  }
+  while (stack.length > 0) {
+    const symbol = stack.pop();
+    if (CONTAINER_KINDS.has(symbol.kind)) {
+      containers.push(symbol);
     }
-  };
-  visit(roots);
+    for (let index = symbol.children.length - 1; index >= 0; index -= 1) {
+      stack.push(symbol.children[index]);
+    }
+  }
 
   for (const container of containers) {
     if (!MEMBER_CONTAINER_KINDS.has(container.kind)) {
@@ -669,7 +729,7 @@ function parseTokens(allTokens) {
     if (container.kind === 'enum') {
       addEnumMembers(container, tokens, matches, boundary.open, boundary.close);
     } else {
-      addStructMembers(container, tokens, boundary.open, boundary.close);
+      addStructMembers(container, tokens, matches, boundary.open, boundary.close);
     }
   }
 

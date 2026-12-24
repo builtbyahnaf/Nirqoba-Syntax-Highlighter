@@ -226,6 +226,31 @@ test('tokenizer keeps exact positions for multiline comments, escapes and CRLF',
   assert.equal(intAfterEscape.column, 0);
 });
 
+test('tokenizer handles escaped CRLF string continuations with exact positions', () => {
+  const backslash = String.fromCharCode(92);
+  const text = [
+    'module tokens;',
+    `let string escaped = "a${backslash}`,
+    'b";',
+    'int value = 0;'
+  ].join('\r\n');
+  const tokens = tokenize(text);
+  const escaped = tokens.find((token) => token.type === 'string' && token.value.startsWith('"a'));
+  const intAfterEscape = tokens.find((token) => token.value === 'int');
+
+  assert.ok(escaped);
+  assert.equal(escaped.line, 1);
+  assert.equal(escaped.endLine, 2);
+  assert.equal(escaped.value, `"a${backslash}\r\nb"`);
+  assert.ok(intAfterEscape);
+  assert.equal(intAfterEscape.line, 3);
+  assert.equal(intAfterEscape.column, 0);
+
+  for (const token of tokens) {
+    assert.equal(text.slice(token.start, token.end), token.value);
+  }
+});
+
 test('tokenizer selects the longest multi-character operators', () => {
   const text = 'a <<= b >>= c ... -> => :: == != <= >= && || += -= *= /= %= |= &= ^= << >> ++ -- **';
   const punctuation = tokenize(text)
