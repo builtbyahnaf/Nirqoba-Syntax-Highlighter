@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Unit tests (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node:
+          - 22
+          - 24
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+  extension-host:
+    name: Extension Host tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Extension Host tests
+        run: xvfb-run -a npm run test:integration
+
+  package:
+    name: Package validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build VSIX
+        run: npm run package
+
+      - name: Verify VSIX contents
+        run: |
+          set -euo pipefail
+          VSIX=$(ls -1 *.vsix | head -n 1)
+          test -n "$VSIX"
+          unzip -l "$VSIX"
+          unzip -Z1 "$VSIX" | sort > vsix-contents.txt
+          for required in \
+            "[Content_Types].xml" \
+            "extension.vsixmanifest" \
+            "extension/package.json" \
+            "extension/icon.png" \
+            "extension/language-configuration.json" \
+            "extension/syntaxes/nirqoba.tmLanguage.json" \
+            "extension/snippets/nirqoba.json" \
+            "extension/src/extension.js" \
+            "extension/src/languageService.js" \
+            "extension/README.md" \
+            "extension/CHANGELOG.md" \
+            "extension/LICENSE"
+          do
+            grep -qx "$required" vsix-contents.txt || { echo "Missing $required"; exit 1; }
+          done
+          for forbidden in \
+            "extension/test/" \
+            "extension/scripts/" \
+            "extension/docs/" \
+            "extension/node_modules/" \
+            "extension/.github/" \
+            "extension/.vscode-test/" \
+            "extension/AGENTS.md" \
+            "extension/package-lock.json"
+          do
+            if grep -q "^$forbidden" vsix-contents.txt; then
+              echo "Unexpected packaged path: $forbidden"
+              exit 1
+            fi
+          done
+          echo "VSIX verified: $VSIX"
