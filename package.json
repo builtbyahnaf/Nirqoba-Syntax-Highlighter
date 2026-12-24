@@ -61,7 +61,42 @@
         "language": "nirqoba",
         "path": "./snippets/nirqoba.json"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "Nirqoba",
+      "properties": {
+        "nirqoba.diagnostics.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Enable local Nirqoba diagnostics for .nrqba documents."
+        },
+        "nirqoba.diagnostics.structural": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Report structural diagnostics (NRQ1xxx): delimiters, literals, malformed declarations, modifiers, generics and signatures."
+        },
+        "nirqoba.diagnostics.declaration": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Report declaration diagnostics (NRQ2xxx): duplicates, impl and type alias errors, visibility, method bodies, module/import placement and main signatures."
+        },
+        "nirqoba.diagnostics.reference": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Report local reference diagnostics (NRQ3xxx): self used outside a method."
+        },
+        "nirqoba.diagnostics.showInformation": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Show informational diagnostics such as duplicate visibility modifiers (NRQ1009)."
+        }
+      }
+    }
   },
   "scripts": {
     "test": "node scripts/run-unit-tests.js",
