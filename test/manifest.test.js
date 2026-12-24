@@ -67,6 +67,28 @@ test('snippets are contributed for the language', () => {
   assert.equal(pkg.contributes.snippets[0].language, 'nirqoba');
 });
 
+test('diagnostic settings are contributed with v0.7.0-compatible defaults', () => {
+  assert.ok(pkg.contributes.configuration);
+  assert.equal(pkg.contributes.configuration.title, 'Nirqoba');
+  const properties = pkg.contributes.configuration.properties;
+  const expectedKeys = [
+    'nirqoba.diagnostics.enabled',
+    'nirqoba.diagnostics.structural',
+    'nirqoba.diagnostics.declaration',
+    'nirqoba.diagnostics.reference',
+    'nirqoba.diagnostics.showInformation'
+  ];
+  assert.deepEqual(Object.keys(properties).sort(), expectedKeys.slice().sort());
+  for (const key of expectedKeys) {
+    const property = properties[key];
+    assert.equal(property.type, 'boolean', `${key} should be boolean`);
+    assert.equal(property.default, true, `${key} should default to true`);
+    assert.equal(property.scope, 'resource', `${key} should be resource scoped`);
+    assert.equal(typeof property.description, 'string');
+    assert.ok(property.description.length > 20, `${key} should have a useful description`);
+  }
+});
+
 test('test and packaging scripts are present', () => {
   assert.ok(pkg.scripts.test);
   assert.ok(pkg.scripts.package);
