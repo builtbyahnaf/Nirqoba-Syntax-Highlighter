@@ -111,6 +111,86 @@ test('separate document identities never share state', () => {
   assert.equal(getDocumentAnalysis(second), secondState);
 });
 
+test('document diagnostics cache is keyed by normalized diagnostic options', () => {
+  const text = [
+    'module cache;',
+    'public public int function value() { return 1; }',
+    'int function dup() { return 1; }',
+    'int function dup() { return 2; }',
+    'int function main(int argc) { return self.value; }',
+    'struct Broken {'
+  ].join('\n');
+  const document = makeVersionedDocument(text);
+  const defaultDiagnostics = getDocumentDiagnostics(document);
+  const state = getDocumentAnalysis(document);
+  assert.equal(state.diagnostics, defaultDiagnostics);
+
+  const declarationOnlyOptions = { structural: false, reference: false };
+  const declarationOnly = getDocumentDiagnostics(document, declarationOnlyOptions);
+  assert.deepEqual(declarationOnly.map((entry) => entry.code), ['NRQ2001', 'NRQ2021']);
+  assert.notEqual(declarationOnly, defaultDiagnostics);
+  assert.equal(
+    getDocumentDiagnostics(document, { structural: false, reference: false, bogus: true }),
+    declarationOnly
+  );
+  assert.equal(getDocumentAnalysis(document), state);
+
+  const withoutInformation = getDocumentDiagnostics(document, { showInformation: false });
+  assert.deepEqual(
+    withoutInformation.map((entry) => entry.code),
+    ['NRQ2001', 'NRQ2021', 'NRQ3001', 'NRQ1001']
+  );
+  assert.deepEqual(getDocumentDiagnostics(document, { enabled: false }), []);
+  assert.equal(getDocumentDiagnostics(document), defaultDiagnostics);
+  assert.equal(getDocumentAnalysis(document), state);
+
+  for (let mask = 0; mask < 64; mask += 1) {
+    getDocumentDiagnostics(document, {
+      enabled: Boolean(mask & 1),
+      structural: Boolean(mask & 2),
+      declaration: Boolean(mask & 4),
+      reference: Boolean(mask & 8),
+      showInformation: Boolean(mask & 16)
+    });
+  }
+  assert.ok(state.diagnosticsByOptions.size <= 32);
+  assert.equal(getDocumentAnalysis(document), state);
+
+  document.replaceText('module cache;\nstruct Broken {');
+  const changed = getDocumentDiagnostics(document);
+  assert.notEqual(changed, defaultDiagnostics);
+  assert.notEqual(getDocumentAnalysis(document), state);
+  assert.deepEqual(changed.map((entry) => entry.code), ['NRQ1001']);
+  assert.deepEqual(getDocumentDiagnostics(document, { structural: false, reference: false }), []);
+});
+
+test('separate documents keep independent diagnostic option caches', () => {
+  const first = makeVersionedDocument(
+    'module first;\nint function dup() { return 1; }\nint function dup() { return 2; }',
+    'file:///first.nrqba'
+  );
+  const second = makeVersionedDocument('module second;\nstruct Broken {', 'file:///second.nrqba');
+
+  const firstState = getDocumentAnalysis(first);
+  const secondState = getDocumentAnalysis(second);
+  const firstDeclaration = getDocumentDiagnostics(first, { structural: false });
+  const secondDeclaration = getDocumentDiagnostics(second, { structural: false });
+
+  assert.deepEqual(firstDeclaration.map((entry) => entry.code), ['NRQ2001']);
+  assert.deepEqual(secondDeclaration, []);
+  assert.deepEqual(getDocumentDiagnostics(first, { structural: false }), firstDeclaration);
+  assert.equal(getDocumentDiagnostics(first), getDocumentDiagnostics(first));
+  assert.deepEqual(getDocumentDiagnostics(first).map((entry) => entry.code), ['NRQ2001']);
+  assert.deepEqual(getDocumentDiagnostics(second).map((entry) => entry.code), ['NRQ1001']);
+
+  invalidateDocument(first);
+  assert.equal(hasCachedDocument(first), false);
+  assert.equal(hasCachedDocument(second), true);
+  assert.ok(secondState.diagnosticsByOptions.size >= 1);
+  assert.equal(getDocumentDiagnostics(second, { structural: false }), secondDeclaration);
+  assert.notEqual(firstState, secondState);
+});
+
 test('invalidating a closed document releases its state before reopen', () => {
   const document = makeVersionedDocument('module closed;\nint function old() { return 1; }');
   getDocumentDiagnostics(document);
