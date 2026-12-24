@@ -33,7 +33,10 @@ const configurationValues = {
   'diagnostics.structural': true,
   'diagnostics.declaration': true,
   'diagnostics.reference': true,
-  'diagnostics.showInformation': true
+  'diagnostics.showInformation': true,
+  'semanticHighlighting.enabled': true,
+  'format.indentWidth': 4,
+  'format.useTabs': false
 };
 let diagnosticCollection;
 
@@ -153,6 +156,82 @@ class CodeAction {
   }
 }
 
+class SemanticTokens {
+  constructor(data) {
+    this.data = data;
+  }
+}
+
+class EventEmitter {
+  constructor() {
+    this.listeners = [];
+    this.event = (listener) => {
+      this.listeners.push(listener);
+      return { dispose() {} };
+    };
+    this.fireCount = 0;
+    this.disposed = false;
+  }
+
+  fire(value) {
+    this.fireCount += 1;
+    for (const listener of this.listeners) {
+      listener(value);
+    }
+  }
+
+  dispose() {
+    this.disposed = true;
+  }
+}
+
+class FoldingRange {
+  constructor(start, end, kind) {
+    this.start = start;
+    this.end = end;
+    this.kind = kind;
+  }
+}
+
+class SelectionRange {
+  constructor(range, parent) {
+    this.range = range;
+    this.parent = parent;
+  }
+}
+
+class SignatureHelp {
+  constructor() {
+    this.signatures = [];
+    this.activeSignature = 0;
+    this.activeParameter = 0;
+  }
+}
+
+class SignatureInformation {
+  constructor(label, documentation) {
+    this.label = label;
+    this.documentation = documentation;
+    this.parameters = [];
+  }
+}
+
+class ParameterInformation {
+  constructor(label, documentation) {
+    this.label = label;
+    this.documentation = documentation;
+  }
+}
+
+const TextEdit = {
+  replace(range, newText) {
+    return { range, newText };
+  },
+  insert(position, newText) {
+    return { position, newText };
+  }
+};
+
 const CodeActionKind = {
   QuickFix: { value: 'quickfix' }
 };
@@ -177,7 +256,8 @@ const CompletionItemKind = {
   Function: 3,
   Module: 4,
   Method: 5,
-  Field: 6
+  Field: 6,
+  Variable: 7
 };
 
 const DiagnosticSeverity = {
@@ -202,6 +282,14 @@ const fakeVscode = {
   Diagnostic,
   DiagnosticRelatedInformation,
   DiagnosticSeverity,
+  SemanticTokens,
+  EventEmitter,
+  FoldingRange,
+  SelectionRange,
+  SignatureHelp,
+  SignatureInformation,
+  ParameterInformation,
+  TextEdit,
   languages: {
     createDiagnosticCollection(name) {
       const states = new Map();
@@ -248,6 +336,39 @@ const fakeVscode = {
     },
     registerCodeActionsProvider(selector, provider, metadata) {
       registrations.push({ type: 'codeActions', selector, provider, metadata });
+      return { dispose() {} };
+    },
+    registerDocumentSemanticTokensProvider(selector, provider, legend) {
+      registrations.push({ type: 'semanticTokens', selector, provider, legend });
+      return { dispose() {} };
+    },
+    registerDocumentFormattingEditProvider(selector, provider) {
+      registrations.push({ type: 'formatting', selector, provider });
+      return { dispose() {} };
+    },
+    registerDocumentRangeFormattingEditProvider(selector, provider) {
+      registrations.push({ type: 'rangeFormatting', selector, provider });
+      return { dispose() {} };
+    },
+    registerOnTypeFormattingEditProvider(selector, provider, firstTrigger, ...moreTriggers) {
+      registrations.push({
+        type: 'onTypeFormatting',
+        selector,
+        provider,
+        triggerCharacters: [firstTrigger, ...moreTriggers]
+      });
+      return { dispose() {} };
+    },
+    registerSignatureHelpProvider(selector, provider, metadata) {
+      registrations.push({ type: 'signatureHelp', selector, provider, metadata });
+      return { dispose() {} };
+    },
+    registerFoldingRangeProvider(selector, provider) {
+      registrations.push({ type: 'folding', selector, provider });
+      return { dispose() {} };
+    },
+    registerSelectionRangeProvider(selector, provider) {
+      registrations.push({ type: 'selectionRanges', selector, provider });
       return { dispose() {} };
     }
   },
@@ -363,7 +484,7 @@ test('activation registers local providers without network or child processes', 
   extension.activate(context);
   workspaceDocuments.length = 0;
 
-  assert.equal(context.subscriptions.length, 13);
+  assert.equal(context.subscriptions.length, 21);
   assert.deepEqual(
     diagnosticCalls.filter((call) => call.type === 'set').map((call) => call.diagnostics.map((item) => item.code)),
     [['NRQ1001']]
@@ -377,7 +498,22 @@ test('activation registers local providers without network or child processes', 
   );
   assert.deepEqual(
     registrations.map((entry) => entry.type),
-    ['symbols', 'completion', 'hover', 'definition', 'references', 'rename', 'codeActions']
+    [
+      'symbols',
+      'completion',
+      'hover',
+      'definition',
+      'references',
+      'rename',
+      'codeActions',
+      'semanticTokens',
+      'formatting',
+      'rangeFormatting',
+      'onTypeFormatting',
+      'signatureHelp',
+      'folding',
+      'selectionRanges'
+    ]
   );
   const codeActionsRegistration = registrations.find((entry) => entry.type === 'codeActions');
   assert.deepEqual(codeActionsRegistration.metadata, {
