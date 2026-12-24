@@ -168,6 +168,94 @@ test('ownership and pointer modifiers are recognised', async () => {
   assertTokenScope(tokens, 'owned', 'storage.modifier.ownership.nirqoba');
 });
 
+test('manual and managed ownership qualifiers are recognised in every valid context', async () => {
+  let tokens = await tokenizeLine('manual ptr Node head;');
+  assertTokenScope(tokens, 'manual', 'storage.modifier.ownership.nirqoba');
+  assertTokenScope(tokens, 'ptr', 'storage.modifier.ownership.nirqoba');
+
+  tokens = await tokenizeLine('managed ptr Node head;');
+  assertTokenScope(tokens, 'managed', 'storage.modifier.ownership.nirqoba');
+
+  tokens = await tokenizeLine('void function take(managed Node node) {');
+  assertTokenScope(tokens, 'managed', 'storage.modifier.ownership.nirqoba');
+
+  tokens = await tokenizeLine('managed<Payload> payload;');
+  assertTokenScope(tokens, 'managed', 'support.type.memory.nirqoba');
+  assertTokenScope(tokens, 'Payload', 'entity.name.type.nirqoba');
+
+  tokens = await tokenizeLine('manual<Payload> payload;');
+  assertTokenScope(tokens, 'manual', 'support.type.memory.nirqoba');
+
+  tokens = await tokenizeLine('let int manual = 5;');
+  assertNoScope(tokens, 'storage.modifier.ownership.nirqoba');
+
+  const lines = await tokenizeText('// managed<Payload> manual ptr Node\nlet string s = "managed ptr manual";');
+  for (const line of lines) {
+    assertNoScope(line, 'storage.modifier.ownership.nirqoba');
+    assertNoScope(line, 'support.type.memory.nirqoba');
+  }
+});
+
+test('propagation keyword and range operators are recognised', async () => {
+  let tokens = await tokenizeLine('propagate result;');
+  assertTokenScope(tokens, 'propagate', 'keyword.operator.propagation.nirqoba');
+
+  tokens = await tokenizeLine('match n { 0..=3 => 1, _ => 0 };');
+  assertTokenScope(tokens, '..=', 'keyword.operator.range.nirqoba');
+  assertNoScope(tokens, 'punctuation.accessor.nirqoba');
+
+  tokens = await tokenizeLine('match n { 0..10 => 1, 11.. => 2 };');
+  assertTokenScope(tokens, '..', 'keyword.operator.range.nirqoba');
+
+  tokens = await tokenizeLine('extern "C" int32 function printf(ptr byte fmt, ...);');
+  assertTokenScope(tokens, '...', 'keyword.operator.variadic.nirqoba');
+
+  const lines = await tokenizeText('// propagate 0..=3\nlet string s = "propagate 0..3";');
+  assertNoScope(lines[0], 'keyword.operator.propagation.nirqoba');
+  assertNoScope(lines[0], 'keyword.operator.range.nirqoba');
+  assertNoScope(lines[1], 'keyword.operator.propagation.nirqoba');
+  assertNoScope(lines[1], 'keyword.operator.range.nirqoba');
+});
+
+test('readonly, comptime and static_assert are recognised', async () => {
+  let tokens = await tokenizeLine('comptime int function twice(int n) { return n * 2; }');
+  assertTokenScope(tokens, 'comptime', 'storage.modifier.comptime.nirqoba');
+  assertTokenScope(tokens, 'int', 'storage.type.primitive.nirqoba');
+
+  tokens = await tokenizeLine('readonly Point& view = p;');
+  assertTokenScope(tokens, 'readonly', 'storage.modifier.readonly.nirqoba');
+
+  tokens = await tokenizeLine('int function first(readonly int& source) {');
+  assertTokenScope(tokens, 'readonly', 'storage.modifier.readonly.nirqoba');
+
+  tokens = await tokenizeLine('let int working = readonly source + 1;');
+  assertTokenScope(tokens, 'readonly', 'storage.modifier.readonly.nirqoba');
+
+  tokens = await tokenizeLine('static_assert(sizeof(Cell) == 16);');
+  assertTokenScope(tokens, 'static_assert', 'support.function.builtin.nirqoba');
+
+  tokens = await tokenizeLine('let int comptime = 1;');
+  assertNoScope(tokens, 'storage.modifier.comptime.nirqoba');
+
+  const lines = await tokenizeText('// comptime readonly static_assert\nlet string s = "comptime readonly static_assert";');
+  assertNoScope(lines[0], 'storage.modifier.comptime.nirqoba');
+  assertNoScope(lines[0], 'storage.modifier.readonly.nirqoba');
+  assertNoScope(lines[0], 'support.function.builtin.nirqoba');
+});
+
+test('standard library receivers are recognised as qualified calls', async () => {
+  for (const [line, receiver, fn] of [
+    ['let v = math3d.vec3_new(1.0 as float, 2.0 as float, 3.0 as float);', 'math3d', 'vec3_new'],
+    ['text_map.text_map_put<int>(&m, key, 1);', 'text_map', 'text_map_put'],
+    ['let r = random.splitmix64(1);', 'random', 'splitmix64'],
+    ['terminal.clear_screen();', 'terminal', 'clear_screen']
+  ]) {
+    const tokens = await tokenizeLine(line);
+    assertTokenScope(tokens, receiver, 'support.class.builtin.nirqoba');
+    assertTokenScope(tokens, fn, 'support.function.builtin.nirqoba');
+  }
+});
+
 test('annotations are recognised', async () => {
   const tokens = await tokenizeLine('@repr(C)');
   assertTokenScope(tokens, '@', 'punctuation.definition.annotation.nirqoba');
