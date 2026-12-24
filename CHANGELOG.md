@@ -2,6 +2,40 @@
 
 All notable changes to the Nirqoba VS Code extension are recorded here.
 
+## [0.8.0] - 2026-12-24
+
+Diagnostic intelligence and developer configuration update: 19 new locally provable diagnostic rules (29 total), per-category VS Code settings with live refresh, per-options diagnostics caching, expanded fixtures, tests, benchmarks and snapshots. The extension remains fully offline with no runtime dependencies.
+
+### Added
+
+- 19 new diagnostic codes in `src/diagnosticCatalog.js` (with title, description, severity and category), bringing the local catalog to 29:
+  - Structural `NRQ1007`–`NRQ1017`: reserved `trait` (`NRQ1007`), conflicting visibility modifiers (`NRQ1008`), duplicate visibility modifiers (`NRQ1009`, information), malformed generic parameter lists (`NRQ1010`), duplicate generic parameters (`NRQ1011`), malformed function signatures and parameter lists (`NRQ1012`), duplicate parameters (`NRQ1013`), invalid `register` placement (`NRQ1014`), invalid `mut` placement (`NRQ1015`), invalid `borrow` qualifier (`NRQ1016`) and conflicting ownership qualifiers (`NRQ1017`).
+  - Declaration `NRQ2014`–`NRQ2021`: visibility modifier misuse (`NRQ2014`), interface method bodies (`NRQ2015`), missing method bodies (`NRQ2016`), `module` outside top level (`NRQ2017`), `import` outside top level (`NRQ2018`), duplicate top-level module declaration (`NRQ2019`, replaces `NRQ2001` for modules), import after top-level declaration (`NRQ2020`, warning) and invalid `main` signature (`NRQ2021`).
+- `src/diagnosticDeclarations.js` with declaration placement, method body, visibility misuse and `main` passes; shared visibility and statement helpers in `src/diagnosticShared.js`.
+- Five resource-scoped boolean settings, all default `true`: `nirqoba.diagnostics.enabled`, `nirqoba.diagnostics.structural`, `nirqoba.diagnostics.declaration`, `nirqoba.diagnostics.reference` and `nirqoba.diagnostics.showInformation`.
+- Live configuration refresh: changing any diagnostic setting refreshes every open Nirqoba document immediately; disabling diagnostics clears Problems entries and skips parsing or caching for diagnostics.
+- Per-option diagnostics cache in `src/documentState.js`: up to 32 normalized boolean combinations per document state, keyed by a five-bit option key, with the default result kept on `state.diagnostics`.
+- 20 new malformed fixtures (30 malformed, 45 fixtures with 15 valid) covering every new rule and the warning/information severities.
+- Unit tests for every new code, duplicate and conflict reporting, nested scopes, modifier combinations, generic and signature errors, incomplete states, cascade suppression, option filtering, cache isolation and invalidation, settings integration and manifest defaults.
+- Three real-VS-Code Extension Host tests: live setting updates refreshing open documents, disabled diagnostics staying cleared across isolated documents, and providers/navigation remaining functional while diagnostics are disabled (12 total).
+- `test/snapshots/v0.8.0-differential.json` with synthetic inputs exercising all 19 new codes at exact ranges and severities, plus `--write-v080` and `--check-v080` modes in `scripts/differential.js`.
+- Extended `scripts/diagnostics-benchmark.js`: category breakdown, per-option timings, config-change refresh per uncached option set and a new-rules corpus.
+
+### Changed
+
+- `diagnoseIndex(index, options)` and `analyze(text, options)` accept normalized diagnostic options; disabling the master switch returns early, category toggles skip the corresponding passes and `showInformation: false` hides `NRQ1009` only.
+- Duplicate top-level module declarations are excluded from the generic duplicate pass and reported as `NRQ2019` with the first module as related information.
+- `src/extension.js` reads per-document `nirqoba.diagnostics.*` settings, registers a configuration-change listener and deletes collection entries when diagnostics are disabled.
+- README, ARCHITECTURE, STATUS and TODO updated for 29 rules, settings, cache behavior, benchmarks and limitations; extension `NRQxxxx` codes are documented as independent of compiler diagnostic numbering.
+- Unit suite grew from 173 to 199 tests across 16 files; Extension Host suite from 9 to 12 tests. All v0.7.0 tests and the v0.7.0 differential snapshot remain unchanged and passing.
+
+### Validation
+
+- `npm test`: 199/199 passing; Extension Host suite in VS Code 1.146.0: 12/12 passing.
+- Candidate and final VSIX built, inspected, installed into isolated VS Code profiles and smoke-validated locally (activation, language, providers/navigation, new-rule diagnostics, live settings, disabled state and snippets).
+- Benchmarks against `v0.7.0` recorded in ARCHITECTURE.md: index and parse unchanged; the default full diagnostics pass increases because more rules run (large 47.17 → 67.78 ms); cache refresh reuses the index (large 5.70 ms per uncached option set versus 60.66 ms cold open); cached-steady provider timing unchanged.
+- Publisher `nirqoba` remains a local placeholder; nothing has been pushed, tagged remotely or published.
+
 ## [0.7.0] - 2026-12-24
 
 Release-readiness update: grammar, standard-library data, snippets, fixtures, real Extension Host tests, automatic test discovery, CI and packaging metadata. The extension remains fully offline with no runtime dependencies.
