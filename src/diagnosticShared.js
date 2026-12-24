@@ -20,6 +20,15 @@ const VISIBILITY_RECORD_KINDS = new Set([
   'function', 'method', 'struct', 'class', 'interface', 'enum', 'type', 'field'
 ]);
 const STATEMENT_BOUNDARIES = new Set([';', '{', '}', ',']);
+const BRACKET_TOKENS = new Set(['{', '}', '(', ')', '[', ']']);
+const MODULE_RULE_KEYWORDS = new Set([
+  'module', 'import', 'function', 'struct', 'class', 'enum', 'interface', 'impl',
+  'type', 'let', 'var', 'const'
+]);
+const OWNERSHIP_KEYWORDS = new Set(['owned', 'shared', 'managed', 'manual', 'borrow']);
+
+const tokenFactsCache = new WeakMap();
+const visibilityContextCache = new WeakMap();
 
 function rangeOfToken(token) {
   return {
@@ -116,58 +125,147 @@ function statementBounds(index, tokenIndex) {
   return { start, end };
 }
 
-function visibilityContextReason(index, tokenIndex, recordRanges, depthBefore) {
-  const bounds = statementBounds(index, tokenIndex);
-  for (let cursor = bounds.start; cursor <= bounds.end; cursor += 1) {
-    const value = index.codeTokens[cursor].value;
+function buildTokenFacts(index) {
+  const tokens = index.codeTokens;
+  const count = tokens.length;
+  const statementStart = new Array(count);
+  const depthBefore = new Array(count);
+  const statementBinding = new Uint8Array(count);
+  const bindingStarts = new Uint8Array(count);
+  const bracketIndices = [];
+  const commentTokens = [];
+  const literalTokens = [];
+  const declarationKeywords = [];
+  const traitKeywords = [];
+  const registerKeywords = [];
+  const mutKeywords = [];
+  const borrowKeywords = [];
+  const ownershipKeywords = [];
+  const visibilityKeywords = [];
+  const selfKeywords = [];
+  const implKeywords = [];
+  const moduleRuleKeywords = [];
+  let start = 0;
+  let depth = 0;
+
+  for (let cursor = 0; cursor < count; cursor += 1) {
+    const token = tokens[cursor];
+    const value = token.value;
+    if (cursor === 0 || STATEMENT_BOUNDARIES.has(tokens[cursor - 1].value)) {
+      start = cursor;
+    }
+    statementStart[cursor] = start;
+    depthBefore[cursor] = depth;
+    if (value === '{') {
+      depth += 1;
+    } else if (value === '}') {
+      depth = Math.max(0, depth - 1);
+    }
+
+    if (token.type === 'punctuation') {
+      if (BRACKET_TOKENS.has(value)) {
+        bracketIndices.push(cursor);
+      }
+      continue;
+    }
+    if (token.type === 'string' || token.type === 'char') {
+      literalTokens.push(token);
+      continue;
+    }
+    if (token.type !== 'keyword') {
+      continue;
+    }
     if (value === 'let' || value === 'var' || value === 'const') {
-      return 'binding';
+      bindingStarts[start] = 1;
     }
-  }
-
-  let bodyContainer;
-  for (const entry of recordRanges) {
     if (
-      entry.open !== undefined &&
-      tokenIndex > entry.open &&
-      tokenIndex < entry.close
+      MODULE_RULE_KEYWORDS.has(value) &&
+      (value === 'module' || value === 'import' || depth === 0)
     ) {
-      if (!bodyContainer || entry.open > bodyContainer.open) {
-        bodyContainer = entry;
-      }
+      moduleRuleKeywords.push(cursor);
     }
-  }
-  if (bodyContainer) {
-    if (bodyContainer.kind === 'enum' || bodyContainer.kind === 'interface') {
-      return bodyContainer.kind;
+    if (DECLARATION_KEYWORDS.has(value)) {
+      declarationKeywords.push(cursor);
+    } else if (value === 'impl') {
+      implKeywords.push(cursor);
     }
-    if (bodyContainer.kind === 'struct' || bodyContainer.kind === 'class') {
-      return 'field';
+    if (OWNERSHIP_KEYWORDS.has(value)) {
+      ownershipKeywords.push(cursor);
     }
-    return 'other';
+    if (value === 'trait') {
+      traitKeywords.push(cursor);
+    } else if (value === 'register') {
+      registerKeywords.push(cursor);
+    } else if (value === 'mut') {
+      mutKeywords.push(cursor);
+    } else if (value === 'borrow') {
+      borrowKeywords.push(cursor);
+    } else if (value === 'public' || value === 'private' || value === 'protected') {
+      visibilityKeywords.push(cursor);
+    } else if (value === 'self') {
+      selfKeywords.push(cursor);
+    }
   }
 
-  let headerContainer;
-  for (const entry of recordRanges) {
-    const headerEnd = entry.open !== undefined ? entry.open : entry.declEnd;
-    if (tokenIndex >= entry.declStart && tokenIndex < headerEnd) {
-      if (!headerContainer || entry.declStart > headerContainer.declStart) {
-        headerContainer = entry;
-      }
+  for (let cursor = 0; cursor < count; cursor += 1) {
+    statementBinding[cursor] = bindingStarts[statementStart[cursor]];
+  }
+  for (const token of index.tokens) {
+    if (token.type === 'comment') {
+      commentTokens.push(token);
     }
   }
-  if (headerContainer && headerContainer.kind === 'impl') {
-    return 'impl';
+
+  return {
+    statementStart,
+    depthBefore,
+    statementBinding,
+    bracketIndices,
+    commentTokens,
+    literalTokens,
+    declarationKeywords,
+    traitKeywords,
+    registerKeywords,
+    mutKeywords,
+    borrowKeywords,
+    ownershipKeywords,
+    visibilityKeywords,
+    selfKeywords,
+    implKeywords,
+    moduleRuleKeywords
+  };
+}
+
+function getTokenFacts(index) {
+  const cached = tokenFactsCache.get(index);
+  if (cached) {
+    return cached;
   }
-  if (depthBefore[tokenIndex] > 0) {
-    return 'malformed';
+  const facts = buildTokenFacts(index);
+  tokenFactsCache.set(index, facts);
+  return facts;
+}
+
+function bodyReasonForKind(kind) {
+  if (kind === 'enum' || kind === 'interface') {
+    return kind;
+  }
+  if (kind === 'struct' || kind === 'class') {
+    return 'field';
   }
   return 'other';
 }
 
 function collectVisibilityContext(index) {
+  const cached = visibilityContextCache.get(index);
+  if (cached) {
+    return cached;
+  }
+  const facts = getTokenFacts(index);
+  const tokens = index.codeTokens;
   const allowedByIndex = new Map();
-  const recordRanges = [];
+  const bodySpans = [];
+  const headerSpans = [];
 
   for (const record of index.records) {
     const declStart = index.tokenIndexByStart.get(record.declaration.startOffset);
@@ -176,8 +274,8 @@ function collectVisibilityContext(index) {
     }
     const anchor = index.tokenIndexByStart.get(record.selection.startOffset);
     let declEnd;
-    for (let cursor = declStart; cursor < index.codeTokens.length; cursor += 1) {
-      if (index.codeTokens[cursor].start < record.declaration.endOffset) {
+    for (let cursor = declStart; cursor < tokens.length; cursor += 1) {
+      if (tokens[cursor].start < record.declaration.endOffset) {
         declEnd = cursor;
       } else {
         break;
@@ -186,8 +284,15 @@ function collectVisibilityContext(index) {
     const open = findBodyOpenIndex(index, record);
     const close = open === undefined
       ? undefined
-      : (index.bracketMatches.get(open) ?? index.codeTokens.length - 1);
-    recordRanges.push({ record, kind: record.kind, declStart, declEnd, open, close });
+      : (index.bracketMatches.get(open) ?? tokens.length - 1);
+    const order = bodySpans.length + headerSpans.length;
+    if (open !== undefined) {
+      bodySpans.push({ open, close, kind: record.kind, order });
+    }
+    const headerEnd = open !== undefined ? open : declEnd;
+    if (headerEnd !== undefined) {
+      headerSpans.push({ declStart, headerEnd, kind: record.kind, order });
+    }
 
     if (!VISIBILITY_RECORD_KINDS.has(record.kind)) {
       continue;
@@ -204,7 +309,7 @@ function collectVisibilityContext(index) {
     }
     for (let cursor = declStart; cursor < anchor; cursor += 1) {
       if (
-        VISIBILITY_MODIFIERS.has(index.codeTokens[cursor].value) &&
+        VISIBILITY_MODIFIERS.has(tokens[cursor].value) &&
         isLeadingDeclarationToken(index, declStart, cursor) &&
         !allowedByIndex.has(cursor)
       ) {
@@ -213,29 +318,24 @@ function collectVisibilityContext(index) {
     }
   }
 
-  const depthBefore = new Array(index.codeTokens.length);
-  let depth = 0;
-  for (let cursor = 0; cursor < index.codeTokens.length; cursor += 1) {
-    depthBefore[cursor] = depth;
-    const value = index.codeTokens[cursor].value;
-    if (value === '{') {
-      depth += 1;
-    } else if (value === '}') {
-      depth = Math.max(0, depth - 1);
-    }
-  }
+  bodySpans.sort((left, right) => left.open - right.open || right.order - left.order);
+  headerSpans.sort(
+    (left, right) => left.declStart - right.declStart || right.order - left.order
+  );
 
   const contexts = [];
-  for (let cursor = 0; cursor < index.codeTokens.length; cursor += 1) {
-    const token = index.codeTokens[cursor];
-    if (token.type !== 'keyword' || !VISIBILITY_MODIFIERS.has(token.value)) {
-      continue;
-    }
-    const previous = index.codeTokens[cursor - 1];
+  const bodyStack = [];
+  const headerStack = [];
+  let bodyCursor = 0;
+  let headerCursor = 0;
+
+  for (const cursor of facts.visibilityKeywords) {
+    const token = tokens[cursor];
+    const previous = tokens[cursor - 1];
     if (previous && (previous.value === '.' || previous.value === '::')) {
       continue;
     }
-    const statementStart = statementBounds(index, cursor).start;
+    const statementStart = facts.statementStart[cursor];
     const record = allowedByIndex.get(cursor);
     if (record) {
       contexts.push({
@@ -247,7 +347,51 @@ function collectVisibilityContext(index) {
       });
       continue;
     }
-    const reason = visibilityContextReason(index, cursor, recordRanges, depthBefore);
+
+    let reason;
+    if (facts.statementBinding[cursor]) {
+      reason = 'binding';
+    } else {
+      while (
+        bodyCursor < bodySpans.length &&
+        bodySpans[bodyCursor].open < cursor
+      ) {
+        bodyStack.push(bodySpans[bodyCursor]);
+        bodyCursor += 1;
+      }
+      while (
+        bodyStack.length > 0 &&
+        bodyStack[bodyStack.length - 1].close <= cursor
+      ) {
+        bodyStack.pop();
+      }
+      if (bodyStack.length > 0) {
+        reason = bodyReasonForKind(bodyStack[bodyStack.length - 1].kind);
+      } else {
+        while (
+          headerCursor < headerSpans.length &&
+          headerSpans[headerCursor].declStart <= cursor
+        ) {
+          headerStack.push(headerSpans[headerCursor]);
+          headerCursor += 1;
+        }
+        while (
+          headerStack.length > 0 &&
+          headerStack[headerStack.length - 1].headerEnd <= cursor
+        ) {
+          headerStack.pop();
+        }
+        const headerContainer = headerStack[headerStack.length - 1];
+        if (headerContainer && headerContainer.kind === 'impl') {
+          reason = 'impl';
+        } else if (facts.depthBefore[cursor] > 0) {
+          reason = 'malformed';
+        } else {
+          reason = 'other';
+        }
+      }
+    }
+
     if (reason === 'malformed') {
       continue;
     }
@@ -270,6 +414,7 @@ function collectVisibilityContext(index) {
       statementStart
     });
   }
+  visibilityContextCache.set(index, contexts);
   return contexts;
 }
 
@@ -287,5 +432,6 @@ module.exports = {
   isAngleCloseRun,
   findBodyOpenIndex,
   statementBounds,
+  getTokenFacts,
   collectVisibilityContext
 };
