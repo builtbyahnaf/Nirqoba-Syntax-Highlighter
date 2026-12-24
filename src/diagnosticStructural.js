@@ -34,6 +34,20 @@ function tokenIndex(index, token) {
   return index.tokenIndexByStart.get(token.start);
 }
 
+function isMemberAccess(index, cursor) {
+  const previous = index.codeTokens[cursor - 1];
+  return Boolean(previous && (previous.value === '.' || previous.value === '::'));
+}
+
+function skipMatchedBracketGroup(index, cursor) {
+  const token = index.codeTokens[cursor];
+  if (!token || (token.value !== '(' && token.value !== '[')) {
+    return cursor;
+  }
+  const match = index.bracketMatches.get(cursor);
+  return match !== undefined && match > cursor ? match : cursor;
+}
+
 function hasMalformedDeclarationBefore(index, openToken) {
   const position = tokenIndex(index, openToken);
   if (position === undefined) {
@@ -80,6 +94,25 @@ function hasUnclosedGenericBefore(index, openToken) {
     }
   }
   return false;
+}
+
+function diagnoseComments(index) {
+  const diagnostics = [];
+
+  for (const token of index.tokens) {
+    if (
+      token.type !== 'comment' ||
+      !token.value.startsWith('/*') ||
+      (token.value.length >= 4 && token.value.endsWith('*/'))
+    ) {
+      continue;
+    }
+    diagnostics.push(
+      makeDiagnostic('NRQ1018', rangeOfToken(token), 'Unterminated block comment.')
+    );
+  }
+
+  return diagnostics;
 }
 
 function diagnoseDelimiters(index) {
@@ -248,44 +281,24 @@ function diagnoseGenerics(index) {
       continue;
     }
 
-    const nameIndex = record.kind === 'impl'
-      ? index.tokenIndexByStart.get(record.declaration.startOffset)
+    const anchor = record.kind === 'impl'
+      ? findImplKeywordIndex(index, record)
       : index.tokenIndexByStart.get(record.selection.startOffset);
-    if (nameIndex === undefined) {
+    if (anchor === undefined) {
       continue;
     }
-    if (!index.codeTokens[nameIndex + 1] || index.codeTokens[nameIndex + 1].value !== '<') {
+    const openToken = index.codeTokens[anchor + 1];
+    if (!openToken || openToken.value !== '<') {
       continue;
     }
 
-    const openToken = index.codeTokens[nameIndex + 1];
-    let depth = 0;
-    let closed = false;
-    let terminated = false;
-
-    for (let cursor = nameIndex + 1; cursor < index.codeTokens.length; cursor += 1) {
-      const value = index.codeTokens[cursor].value;
-      if (value === '<') {
-        depth += 1;
-      } else if (isAngleCloseRun(value)) {
-        depth -= value.length;
-        if (depth <= 0) {
-          closed = true;
-          break;
-        }
-      } else if (depth > 0 && (value === '{' || value === ';' || value === '(' || value === ')')) {
-        terminated = true;
-        break;
-      }
-    }
-
-    if (!closed && terminated) {
-      const target = record.kind === 'impl' ? 'impl declaration' : `'${record.name}'`;
+    const list = scanAngleList(index, anchor + 1);
+    if (!list.closed && list.terminated) {
       diagnostics.push(
         makeDiagnostic(
           'NRQ1006',
           rangeOfToken(openToken),
-          `Unclosed generic parameter list in ${target}.`
+          `Unclosed generic parameter list in ${genericTargetLabel(record)}.`
         )
       );
     }
@@ -297,6 +310,11 @@ function diagnoseGenerics(index) {
 function scanAngleList(index, openIndex) {
   let depth = 0;
   for (let cursor = openIndex; cursor < index.codeTokens.length; cursor += 1) {
+    const skipped = skipMatchedBracketGroup(index, cursor);
+    if (skipped !== cursor) {
+      cursor = skipped;
+      continue;
+    }
     const value = index.codeTokens[cursor].value;
     if (value === '<') {
       depth += 1;
@@ -305,7 +323,10 @@ function scanAngleList(index, openIndex) {
       if (depth <= 0) {
         return { closed: true, closeIndex: cursor };
       }
-    } else if (depth > 0 && (value === '{' || value === ';' || value === '(' || value === ')')) {
+    } else if (
+      depth > 0 &&
+      (value === '{' || value === ';' || value === '(' || value === ')' || value === '[' || value === ']')
+    ) {
       return { closed: false, terminated: true };
     }
   }
@@ -701,7 +722,7 @@ function diagnoseRegisterPlacement(index) {
   const diagnostics = [];
   for (let cursor = 0; cursor < index.codeTokens.length; cursor += 1) {
     const token = index.codeTokens[cursor];
-    if (token.type !== 'keyword' || token.value !== 'register') {
+    if (token.type !== 'keyword' || token.value !== 'register' || isMemberAccess(index, cursor)) {
       continue;
     }
     const next = index.codeTokens[cursor + 1];
@@ -726,7 +747,7 @@ function diagnoseMutPlacement(index) {
   const diagnostics = [];
   for (let cursor = 0; cursor < index.codeTokens.length; cursor += 1) {
     const token = index.codeTokens[cursor];
-    if (token.type !== 'keyword' || token.value !== 'mut') {
+    if (token.type !== 'keyword' || token.value !== 'mut' || isMemberAccess(index, cursor)) {
       continue;
     }
     const previous = index.codeTokens[cursor - 1];
@@ -760,7 +781,7 @@ function diagnoseBorrowQualifiers(index) {
   const diagnostics = [];
   for (let cursor = 0; cursor < index.codeTokens.length; cursor += 1) {
     const token = index.codeTokens[cursor];
-    if (token.type !== 'keyword' || token.value !== 'borrow') {
+    if (token.type !== 'keyword' || token.value !== 'borrow' || isMemberAccess(index, cursor)) {
       continue;
     }
     let nextCursor = cursor + 1;
@@ -809,7 +830,7 @@ function diagnoseOwnershipCombinations(index) {
 
   for (let cursor = 0; cursor < tokens.length; cursor += 1) {
     const token = tokens[cursor];
-    if (!isFamily(token)) {
+    if (!isFamily(token) || isMemberAccess(index, cursor)) {
       continue;
     }
     const next = tokens[cursor + 1];
@@ -842,6 +863,7 @@ function diagnoseOwnershipCombinations(index) {
 
 function diagnoseStructural(index) {
   return [
+    ...diagnoseComments(index),
     ...diagnoseDelimiters(index),
     ...diagnoseLiterals(index),
     ...diagnoseDeclarations(index),
@@ -859,6 +881,7 @@ function diagnoseStructural(index) {
 
 module.exports = {
   diagnoseStructural,
+  diagnoseComments,
   diagnoseDelimiters,
   diagnoseLiterals,
   diagnoseDeclarations,

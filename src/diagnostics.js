@@ -4,6 +4,7 @@ const { buildSymbolIndex } = require('./symbolIndex');
 const { CATALOG } = require('./diagnosticCatalog');
 const {
   diagnoseStructural,
+  diagnoseComments,
   diagnoseDelimiters,
   diagnoseLiterals,
   diagnoseDeclarations,
@@ -121,6 +122,7 @@ module.exports = {
   analyze,
   diagnoseIndex,
   diagnoseStructural,
+  diagnoseComments,
   diagnoseDelimiters,
   diagnoseLiterals,
   diagnoseDeclarations,

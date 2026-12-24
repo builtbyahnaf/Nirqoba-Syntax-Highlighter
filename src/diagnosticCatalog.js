@@ -103,6 +103,12 @@ const CATALOG = {
     title: 'Conflicting ownership qualifiers',
     description: 'Two ownership qualifiers are combined in one declaration or type prefix.'
   },
+  NRQ1018: {
+    severity: 'error',
+    category: 'structural',
+    title: 'Unterminated block comment',
+    description: 'A block comment starts with /* but reaches the end of the document without a closing */.'
+  },
   NRQ2001: {
     severity: 'error',
     category: 'declaration',

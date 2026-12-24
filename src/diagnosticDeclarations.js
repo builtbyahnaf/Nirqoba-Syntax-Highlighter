@@ -61,6 +61,14 @@ function diagnoseVisibilityMisuse(index) {
 function scanAngleList(index, openIndex) {
   let depth = 0;
   for (let cursor = openIndex; cursor < index.codeTokens.length; cursor += 1) {
+    const bracket = index.codeTokens[cursor].value;
+    if (bracket === '(' || bracket === '[') {
+      const match = index.bracketMatches.get(cursor);
+      if (match !== undefined && match > cursor) {
+        cursor = match;
+        continue;
+      }
+    }
     const value = index.codeTokens[cursor].value;
     if (value === '<') {
       depth += 1;
@@ -69,7 +77,10 @@ function scanAngleList(index, openIndex) {
       if (depth <= 0) {
         return cursor;
       }
-    } else if (depth > 0 && (value === '{' || value === ';' || value === '(' || value === ')')) {
+    } else if (
+      depth > 0 &&
+      (value === '{' || value === ';' || value === '(' || value === ')' || value === '[' || value === ']')
+    ) {
       return undefined;
     }
   }

@@ -54,6 +54,7 @@ test('diagnostic catalog is stable and fully documented', () => {
     'NRQ1015',
     'NRQ1016',
     'NRQ1017',
+    'NRQ1018',
     'NRQ2001',
     'NRQ2002',
     'NRQ2003',
@@ -182,6 +183,28 @@ test('literal termination respects escaped quotes and backslashes', () => {
   assert.equal(diagnostics[0].range.start.line, 1);
 });
 
+test('unterminated block comments report the comment token range', () => {
+  const text = source(['module app;', '/* open', 'still comment']);
+  const diagnostic = only(text, 'NRQ1018');
+  assertRange(diagnostic, 1, 0, 2, 13);
+  assert.equal(diagnostic.message, 'Unterminated block comment.');
+  assert.equal(diagnostic.severity, 'error');
+
+  const lone = only(source(['module app;', '/*/']), 'NRQ1018');
+  assertRange(lone, 1, 0, 1, 3);
+
+  assert.deepEqual(
+    analyze(source([
+      'module app;',
+      '/**/',
+      '/* balanced */',
+      '/* outer /* inner */',
+      'int function main() { return 0; }'
+    ])),
+    []
+  );
+});
+
 test('missing declaration names are reported at the declaration keyword', () => {
   const diagnostics = analyze(source([
     'module app;',
@@ -208,6 +231,37 @@ test('unclosed generic lists are reported separately from unclosed bodies', () =
   const diagnostic = only(text, 'NRQ1006');
   assertRange(diagnostic, 1, 10, 1, 11);
   assert.equal(diagnostic.message, "Unclosed generic parameter list in 'Box'.");
+});
+
+test('function type parameters inside generic lists are not treated as unclosed generics', () => {
+  const text = source([
+    'module app;',
+    'int function apply<const F: fn(int, int) -> int>(int a, int b) {',
+    '    return F(a, b);',
+    '}',
+    'interface Mapper {',
+    '    int function map<T>(fn(int) -> int transform);',
+    '}',
+    'struct Holder<const F: fn(int) -> int> {',
+    '    public int value;',
+    '}'
+  ]);
+  assert.deepEqual(analyze(text), []);
+});
+
+test('unclosed generic lists before malformed parentheses still report NRQ1006', () => {
+  const diagnostic = only(source(['module app;', 'int function f<T(int x) { return 0; }']), 'NRQ1006');
+  assertRange(diagnostic, 1, 14, 1, 15);
+  assert.equal(diagnostic.message, "Unclosed generic parameter list in 'f'.");
+});
+
+test('unclosed impl generics are reported even when visibility precedes impl', () => {
+  const text = source(['module app;', 'public impl<T Drop for List<T> {', '}']);
+  const diagnostics = analyze(text);
+  assert.deepEqual(diagnostics.map((diagnostic) => diagnostic.code), ['NRQ2014', 'NRQ1006']);
+  assertRange(diagnostics[0], 1, 0, 1, 6);
+  assertRange(diagnostics[1], 1, 11, 1, 12);
+  assert.equal(diagnostics[1].message, 'Unclosed generic parameter list in impl declaration.');
 });
 
 test('balanced generic lists and impl generics are accepted', () => {
@@ -745,6 +799,22 @@ test('conflicting ownership qualifiers report the later qualifier', () => {
     ])),
     []
   );
+});
+
+test('member names matching qualifier keywords do not trigger qualifier diagnostics', () => {
+  const text = source([
+    'module app;',
+    'int function main() {',
+    '    foo.register;',
+    '    foo.mut;',
+    '    foo.borrow;',
+    '    foo.owned;',
+    '    foo.borrow owned;',
+    '    foo.trait = 1;',
+    '    return 0;',
+    '}'
+  ]);
+  assert.deepEqual(analyze(text), []);
 });
 
 test('visibility modifiers report misuse at bindings, enum variants, interface methods and impl headers', () => {
