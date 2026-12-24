@@ -711,6 +711,59 @@ test('quick fix actions skip unsupported diagnostics and follow settings', async
   }
 });
 
+test('quick fix actions handle missing parameter lists and signature-only traits', async () => {
+  const source = [
+    'module quickfix_more;',
+    'int function missing { return 1; }',
+    'trait Drawable {',
+    '    int function draw();',
+    '}',
+    ''
+  ].join('\n');
+  const document = await openDocument(source);
+  try {
+    await waitFor(
+      () =>
+        diagnosticCodes(document).includes('NRQ1012') &&
+        diagnosticCodes(document).includes('NRQ1007'),
+      'missing parameter and trait diagnostics'
+    );
+    const missing = vscode.languages
+      .getDiagnostics(document.uri)
+      .find((diagnostic) => diagnostic.code === 'NRQ1012');
+    const missingActions = await codeActionsAt(document, missing.range);
+    const missingAction = missingActions.find(
+      (action) => action.title === "Add missing parameter list '()'"
+    );
+    assert.ok(missingAction, 'expected missing parameter quick fix');
+    assert.equal(await vscode.workspace.applyEdit(missingAction.edit), true);
+    await waitFor(
+      () => !diagnosticCodes(document).includes('NRQ1012'),
+      'NRQ1012 cleared after quick fix'
+    );
+    assert.match(document.getText(), /int function missing\(\) \{ return 1; \}/);
+
+    const trait = vscode.languages
+      .getDiagnostics(document.uri)
+      .find((diagnostic) => diagnostic.code === 'NRQ1007');
+    const traitActions = await codeActionsAt(document, trait.range);
+    const traitAction = traitActions.find(
+      (action) => action.title === "Replace 'trait' with 'interface'"
+    );
+    assert.ok(traitAction, 'expected signature-only trait quick fix');
+    assert.equal(await vscode.workspace.applyEdit(traitAction.edit), true);
+    await waitFor(
+      () => diagnosticCodes(document).length === 0,
+      'trait diagnostic cleared after quick fix'
+    );
+    assert.match(document.getText(), /interface Drawable \{/);
+  } finally {
+    if (vscode.workspace.textDocuments.includes(document)) {
+      await closeDocument(document);
+    }
+  }
+});
+
 async function run() {
   let failed = 0;
   for (const entry of tests) {
