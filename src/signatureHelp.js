@@ -4,7 +4,8 @@ const { resolveSimple, selfMemberAt } = require('./symbolIndex');
 const {
   structureOf,
   callAt,
-  resolveLocalBinding
+  resolveLocalName,
+  resolveGenericName
 } = require('./structure');
 const {
   findDocumentation,
@@ -124,14 +125,16 @@ function resolveCallee(index, call, offset) {
 
   if (call.receiver) {
     const receiver = call.receiver;
-    if (receiver.type !== 'identifier') {
-      return undefined;
-    }
     if (receiver.value === 'self') {
       const member = selfMemberAt(index, offset, name);
       return signatureForRecord(index, member);
     }
-    const shadowed = resolveLocalBinding(index, receiver.value, offset);
+    if (receiver.type !== 'identifier') {
+      return undefined;
+    }
+    const shadowed =
+      resolveLocalName(index, receiver.value, receiver.start) ||
+      resolveGenericName(index, receiver.value, receiver.start);
     if (shadowed) {
       return undefined;
     }
@@ -152,10 +155,19 @@ function resolveCallee(index, call, offset) {
     return signatureForBuiltinMember(receiver.value, name);
   }
 
-  if (resolveLocalBinding(index, name, call.calleeToken.start)) {
+  if (
+    resolveLocalName(index, name, call.calleeToken.start) ||
+    resolveGenericName(index, name, call.calleeToken.start)
+  ) {
     return undefined;
   }
-  const record = resolveSimple(index, name, call.calleeToken.start, new Set(['function', 'method']));
+  const record = resolveSimple(
+    index,
+    name,
+    call.calleeToken.start,
+    new Set(['function', 'method']),
+    { ignoreBindings: true }
+  );
   if (record) {
     return signatureForRecord(index, record);
   }
