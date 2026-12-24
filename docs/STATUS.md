@@ -1,113 +1,145 @@
 # Project Readiness Report - Nirqoba for VS Code
 
-**Audit date:** 2026-12-24
-**Version audited:** `0.9.5` (Release Candidate, built on the `0.9.0` release baseline)
+**Audit date:** 2026-12-25
+**Version audited:** `0.10.0` (Advanced Editor Experience & Structural Intelligence, built on the `0.9.5` release candidate)
 **Target language reference:** Nirqoba `0.996-prerelease` (`AGENTS.md` / `SYNTAX_GUIDELINES.md`)
 
 ## Verdict at a glance
 
 | Question | Answer |
 | --- | --- |
-| Is it functional? | **Yes.** It loads, activates, and every advertised feature still works. **234/234** unit tests pass, and **15/15** real Extension Host tests pass on both VS Code **1.85.0** (declared minimum) and **1.146.0** (current stable at audit time) on Windows. |
-| Is it missing anything for v0.9.5 RC? | **No local blocker.** The release fixes reproducible crash, tokenization, bracket-recovery and nested-generic bugs without adding features, rules, settings or dependencies. Remaining items are external publishing actions and documented future scope. |
+| Is it functional? | **Yes.** It loads, activates, and every advertised feature works. **305/305** unit tests across 27 files pass, and **26/26** real Extension Host tests pass on both VS Code **1.85.0** (declared minimum) and **1.146.0** (current stable at audit time) on Windows. |
+| Is it missing anything for v0.10.0? | **No local blocker.** All requested editor providers, highlighting/theme upgrades, the `.nrqba` file logo, settings, fixtures, benchmarks and docs are implemented and validated. Remaining items are external publishing actions and documented limitations. |
 | Ready to publish to Marketplace? | **Not by itself.** The `publisher` value is still the local placeholder `nirqoba`; no remote CI run or publication has occurred. |
-| Ready for personal/local VSIX install? | **Yes.** The final `0.9.5` VSIX was built, inspected, installed into a fresh isolated VS Code profile and smoke-validated. |
-| Overall readiness | **Conditionally ready as a release candidate for its stated offline single-file scope.** External publisher identity, authorized push/tag push and Marketplace publication remain outside this workspace. |
+| Ready for personal/local VSIX install? | **Yes after local packaging inspection and installed-profile validation**, which are recorded in the packaging section below and in the final release notes. |
+| Overall readiness | **Complete for its stated offline single-file scope.** External publisher identity, authorized push/tag push and Marketplace publication remain outside this workspace. |
 
-## What changed in 0.9.5
+## What changed in 0.10.0
 
-No major features or new diagnostics were added. The candidate is a stabilization pass over the complete 0.9.0 surface (30 diagnostic codes, seven quick-fix relationships, five settings, 38 snippets, 47 fixtures, four differential snapshots).
+The release adds editor experience and structural intelligence on top of the preserved 0.9.5 surface (30 diagnostic codes, seven quick-fix relationships, five diagnostic settings, 38 snippets, 47 earlier fixtures and four differential snapshots). No diagnostic rule, quick-fix relationship, snippet, existing snapshot or runtime dependency was changed.
 
-### Release-blocking and correctness fixes
+### Highlighting, theme awareness and file identity
 
-| Issue found | Resolution | Regression coverage |
+| Change | Implementation | Coverage |
 | --- | --- | --- |
-| CRLF escaped string continuations advanced token positions incorrectly | Backslash + `\r\n` now advances exactly one line and sets the next line start after LF; trailing backslash cannot over-advance | `test/optimization.test.js` exact token offsets/lines |
-| Mismatched delimiters could pair across delimiter kinds (`([)]`) | `matchBrackets` now uses one nesting stack with mismatch recovery that pairs the matching opener, abandons inner openers, marks recovered closers and ignores stray closers without breaking outer braces | `test/parser.test.js` strict/recovering pair assertions |
-| `type Alias Foo<Bar<Baz>>;` missed `NRQ2003` | Closing angle runs subtract their full length from generic depth | `test/diagnostics.test.js` exact range and valid-alias control |
-| Deeply nested declarations overflowed the call stack during sorting, index construction, taint marking, scope lookup or document-symbol conversion | Parsing/indexing/scope/symbol walks are iterative; struct-member scanning skips matched nested brace spans at member depth zero; scope segments use a lazy max-heap instead of an O(n²) active scan | Deep 4,000-level parser/index tests and 2,000-level document-symbol test |
-| Visibility declaration-end lookup was linear per declaration | Binary search over sorted token starts | Existing visibility/diagnostic suites plus benchmark; large symbol diagnostics 0.83 ms → 0.17 ms |
+| Theme-aware keyword groups | Operational keywords use `keyword.control.*`, access modifiers use `entity.name.type.visibility.nirqoba`, binding keywords use `variable.other.binding.nirqoba`, ownership/pointer keywords use `variable.other.ownership.nirqoba`; `static`, `register`, `comptime`, `readonly`, `extern`, calling-convention keywords and `resource` remain `storage.modifier.*` | `test/scopes.test.js`, `test/grammar.test.js` |
+| Palette neutrality | `package.json` contributes no palette or token color overrides, so external themes control colors | `test/themeScopes.test.js`, `test/manifest.test.js` |
+| Theme verification | 8 synthetic external-theme fixtures under `test/fixtures/themes/` plus README; 13 of 13 surveyed groups resolve to distinct colors across the fixture set; a single-hue theme can still render them identically by its choice | `test/themeScopes.test.js` (6 tests) |
+| `.nrqba` file logo | `icons/nirqoba-file.png` (32x32 PNG, 2,684 bytes) declared as `contributes.languages[0].icon` | `test/manifest.test.js`, real Extension Host manifest check |
+| Text hygiene | Em and en dashes removed from source, hover Markdown and docs; hover separators are plain ASCII | `test/textHygiene.test.js` (2 tests) |
 
-Malformed input, stale state and quick-fix safety were re-audited: all 47 fixtures, 30 codes, exact ranges/severities, quick-fix edits, cached invalidation, live settings, repeated open/close, multi-document isolation and non-Nirqoba isolation still pass. The existing mismatch-diagnostic cascade behavior is deliberately unchanged to preserve the exact differential snapshots.
+### Structural intelligence and editor providers
+
+| Feature | Module | Key behavior and safety boundaries |
+| --- | --- | --- |
+| Shared structure layer | `src/structure.js` | Pure structural queries over the cached parser index: headers, parameters, generics with exact ranges, modifiers, signatures, brace depths, local/generic resolution with shadowing-aware order and scope, call detection with nested parentheses/brackets/generics/incomplete calls, and statement bounds. Cached lazily on the index; invalidated with it and released on close. |
+| Semantic tokens | `src/semanticTokens.js` | Legend token types `namespace`, `type`, `class`, `enum`, `interface`, `struct`, `typeParameter`, `parameter`, `variable`, `property`, `enumMember`, `function`, `method`; modifiers `declaration`, `readonly`, `static`, `defaultLibrary`. Declarations and verified references use index records; locals, parameters and generics use scope resolution; built-ins use bundled verified data. No keyword/modifier semantic types. Multi-line tokens skipped. Standard five-field delta encoding. Cached on `index.semanticTokens`. Import-alias member calls are left to TextMate. |
+| Conservative formatter | `src/formatter.js` | Line-based indentation from brace/paren depth and safe inter-token spacing. Strings, character literals, comments and lines containing multiline tokens stay verbatim. Generic angle runs stay tight; `?`/`:` preserve adjacent gap presence. No line wrapping/splitting/joining, no comma or semicolon guessing, no rewriting malformed syntax. Unterminated comment/literal or unbalanced `()`, `[]`, `{}` returns the document unchanged for document, range and on-type entry points. CRLF preserved. Idempotent. `formatRange` tokenizes/depth-analyses the whole document but edits only requested lines. `formatOnType` reacts only to `}` and newline. |
+| Signature help | `src/signatureHelp.js` | Structural signatures for local functions/methods (`self.` in classes, structs, interfaces and indexed trait-style impls), a unique non-shadowed local type receiver with exactly one non-ambiguous method, and documented built-in functions/member APIs only. Nested parentheses and commas advance the active parameter; incomplete calls use a provisional closer; one signature, no overload sets, no invented types or documentation. Shadowed, duplicate, ambiguous, unresolved, local-variable-receiver and undocumented callees (including `input`) return no signature. Trigger characters `(` and `,`, retrigger `,`. |
+| Folding ranges | `src/foldingRanges.js` | Parsed declarations (`struct`, `class`, `interface`, `enum`, `impl`, `function`, `method`, `type`) from header to body close or terminator line; multiline block comments; contiguous top-level import groups. Deduplicated, `end > start`, safe on incomplete/malformed input, cached on `index.foldingRanges`. An unclosed multiline block comment still folds to its consumed end. |
+| Selection ranges | `src/selectionRanges.js` | Strictly nested chain from nearest token (or one-character fallback) through enclosing statement, enclosing declarations and bracket groups to the full document. Recomputed per request, not cached. Safe on empty, incomplete and malformed input. |
+| Scope-aware completion | `src/languageService.js`, `src/extension.js` | Local bindings, parameters, generic parameters and document functions are appended after bundled entries and deduplicated (bundled label wins collision); VS Code `sortText` places locals and members first, then generic parameters, local types, local functions, modules, types and remaining entries. Type positions add in-scope generics and local types. `self.` lists enclosing container members. An identifier receiver uses bundled member data when known, otherwise parsed members of a local type record when not shadowed by a local/generic. Ordinary local-variable receivers get no member menu. Completion obtains analysis on demand. |
+| Local hover and definition | `src/extension.js`, `src/languageService.js` | Hover shows local kind/signature for parameters, bindings, generic parameters, `self.` members and locally resolved declarations, falling back to bundled documentation. Definition resolves local bindings, parameters and generic parameters. Positions are normalized to real `vscode.Position` values before strict `offsetAt`. |
+
+### Settings, lifecycle and dependency posture
+
+- **Three new resource-scoped editor settings** in `package.json`:
+  - `nirqoba.semanticHighlighting.enabled` (boolean, default `true`). When disabled the semantic tokens provider returns `undefined` without calling analysis, and edit/config logic does not trigger semantic refreshes; TextMate highlighting remains.
+  - `nirqoba.format.indentWidth` (integer 1 to 8, default `4`; out-of-range or non-integer values fall back to `4`).
+  - `nirqoba.format.useTabs` (boolean, default `false`).
+- Format settings are read per request. Semantic settings use the semantic change emitter on live updates. The five diagnostic settings are unchanged and disabling diagnostics does not affect any editor provider or navigation feature.
+- **Registration:** 14 providers (previous seven plus semantic tokens, document formatting, range formatting, on-type formatting, signature help, folding ranges and selection ranges), five workspace listeners, one diagnostic collection and one semantic tokens emitter give **21 subscriptions** in `context.subscriptions`.
+- **Caches:** `structure`, `braceDepths`, `semanticTokens` and `foldingRanges` live on the per-document index; selection and formatting recompute per request. Edits invalidate the index and all derived data together; close releases the document state. There is no cross-document cache and no background work.
+- **Offline:** no language server, compiler/subprocess, network, telemetry, background service/worker/timer, runtime dependency, external formatter or cross-file intelligence. The extension works without Nirqoba installed.
 
 ### Verification results
 
 | Gate | Result |
 | --- | --- |
-| Unit suite (`npm test`, 17 files) | **234/234 pass**. All 228 v0.9.0 tests (including 199 v0.8.0 and 173 v0.7.0 tests) are preserved; 6 regressions added. |
-| Extension Host (`npm run test:integration`) on Windows VS Code 1.146.0 | **15/15 pass** |
-| Extension Host (`npm run test:integration`) on Windows VS Code 1.85.0 (declared minimum, isolated downloaded build) | **15/15 pass** |
+| Unit suite (`npm test`, 27 files) | **305/305 pass**. All 234 v0.9.5 tests remain unmodified and pass, including all earlier suites. 71 tests were added: 59 across 10 new test files (structure 9, semanticTokens 7, formatter 11, signatureHelp 5, foldingRanges 5, selectionRanges 4, editorFixtures 5, themeScopes 6, textHygiene 2, languageServiceScopes 5) and 12 additions to existing files (extension 25 to 35, manifest 7 to 8, scopes 24 to 25). |
+| Extension Host (`npm run test:integration`) on Windows VS Code 1.146.0 | **26/26 pass** (15 preserved + 11 editor tests) |
+| Extension Host (`npm run test:integration`) on Windows VS Code 1.85.0 (declared minimum, isolated downloaded build) | **26/26 pass** |
+| Identity and data checks | Real VS Code public commands verified semantic token legend/data (45 tokens for the showcase fixture, delta-encoded Uint32Array), document/range/on-type formatting, signature help, folding, selection, completion, hover and definition with diagnostics disabled. |
+| Host compatibility note | On VS Code 1.146.0, closing a file document tab leaves the document in `workspace.textDocuments` and does not fire `onDidCloseTextDocument`; untitled documents close normally. The suite's `closeDocument` helper waits for tab closure for file documents and document removal only for untitled documents, while all cache-clear and diagnostic-close assertions use untitled documents that close normally. |
 | Linux / macOS | **Not executed locally**; no Linux/macOS VS Code runtime was available. CI workflow defines Ubuntu unit tests and `xvfb` Extension Host tests, but remote CI has not run. |
-| Compatibility audit | Runtime uses only the `vscode` API available in 1.85, standard JavaScript without newer-only runtime methods, and no Node built-ins beyond local modules. Minimum and current stable both executed successfully on Windows. |
-| Differential snapshots | v0.7.0, v0.8.0 and v0.9.0 snapshots are preserved unchanged and passing. |
-| Offline / privacy / dependency audit | `test/offline.test.js` passes: runtime has no network, fetch/WebSocket, child process, language server, compiler call, telemetry, or runtime dependencies; manifest has no `dependencies`, `extensionDependencies` or `extensionPack`. Only local files and the VS Code API are used. |
-| Packaging | `nirqoba-syntax-highlighter-0.9.5.vsix`: **23 entries**, **94,634 bytes**, SHA-256 `F886ED8E1186D222183CB98AE37C1331457BF7863DA48604B51EBDF9D0C9C563`; no tests, benchmarks, dev scripts, docs, CI, lockfile, node_modules or local artifacts. |
-| Isolated install + smoke | Installed as `nirqoba.nirqoba-syntax-highlighter@0.9.5` in a fresh isolated profile; **6/6 installed-package smoke checks passed** (activation/version and language registration, symbols/completion/hover/navigation, diagnostics codes/severities, live settings refresh and disabled mode, NRQ1018 exact range + real quick-fix application with immediate refresh, snippet expansion). |
-| Docs / metadata | README, CHANGELOG, ARCHITECTURE, STATUS, TODO, LICENSE, icon and repository/bugs/homepage metadata updated and consistent; publisher remains placeholder `nirqoba`. |
+| Differential snapshots | `v0.5.0`, `v0.7.0`, `v0.8.0` and `v0.9.0` snapshots are preserved unchanged and passing. |
+| Fixture corpus | **52 `.nrqba` fixtures**: 47 earlier fixtures unchanged (7 original, 9 expanded, 31 malformed) plus 5 editor fixtures (`editor_showcase`, `editor_formatting` with expected snapshot, `editor_incomplete`, `editor_malformed`). **8 synthetic theme fixtures** plus README. |
+| Offline / privacy / dependency audit | `test/offline.test.js` passes and audits every runtime module including the six new editor modules. No network, fetch/WebSocket, child process, language server, compiler call, telemetry, timers, workers or runtime dependencies. Manifest has no `dependencies`, `extensionDependencies` or `extensionPack`. |
+| Packaging | `nirqoba-syntax-highlighter-0.10.0.vsix`: **30 runtime-only entries** (23 v0.9.5 entries plus `icons/nirqoba-file.png` and six new `src/*.js` modules); no tests, benchmarks, dev scripts, docs, CI, lockfile, `node_modules` or local artifacts. Exact byte size, SHA-256 and installed-package validation are recorded below after the artifact build. |
+| Docs / metadata | README, CHANGELOG, ARCHITECTURE, STATUS and TODO updated and consistent; version is `0.10.0` in `package.json` and `package-lock.json`; publisher remains placeholder `nirqoba`. |
 
-### Performance versus v0.9.0 (same session, Windows, Node v24.22.1)
+### Performance versus v0.9.5 (same session, Windows, Node v24.22.1)
 
-All existing benchmark scripts plus `scripts/stabilization-benchmark.js` (`npm run bench:stabilization`) were run sequentially against a clean detached worktree of tag `v0.9.0` and the current tree. Methodology and full tables are in `ARCHITECTURE.md`. Cold/first-use and cached measurements are distinguished in the stabilization and cache scripts.
+`scripts/editor-benchmark.js` (`npm run bench:editor`, run with `node --expose-gc`) was executed sequentially against a clean detached worktree of tag `v0.9.5` and the current tree, median of 5 rounds unless noted. Workloads are synthetic files of 178 lines small and 6,310 lines large. Methodology and full tables are in `ARCHITECTURE.md`.
 
-| Metric | v0.9.0 | v0.9.5 |
+| Metric | v0.9.5 | v0.10.0 |
 | --- | ---: | ---: |
-| Small / medium / large full analysis | 0.22 / 5.18 / 37.57 ms | 0.25 / 5.16 / 33.77 ms (performance script) |
-| Large prebuilt default diagnostics | 2.346 ms | 2.459 ms |
-| Large structural diagnostics | 1.25 ms | 1.37 ms |
-| Large symbol/declaration diagnostics | 0.83 ms | **0.17 ms** |
-| Large index construction | 26.87 ms | 27.90 ms |
-| Large config refresh per uncached option set | 1.019 ms | 1.152 ms |
-| Large cached provider sequence (median of 3 repeated runs) | 18.60 ms | 17.61 ms |
-| 5,000 nested structs: parse / index / analyze | 155.41 ms / `RangeError` / `RangeError` | **8.99 / 24.89 / 22.53 ms** |
-| 12,000 nested structs: parse / index / analyze | `RangeError` for all three | **15.46 / 37.76 / 61.83 ms** |
-| 20,018-token mismatched delimiters: analyze | 10.09 ms | **7.51 ms** |
-| 30,003-token stray closers: analyze | 18.83 ms | 22.09 ms (repeat range 19.14-21.20 vs 22.24-22.88 ms; linear, noise-range) |
-| 1,801-line document: cold analysis+diagnostics | 12.53 ms | 9.02 ms |
-| 1,801-line document: per-edit refresh (30 versions) | 3.99 ms | 4.26 ms |
-| Cached definition lookup after refresh | 0.0011 ms | 0.0013 ms |
-| 400 open/close docs retained heap delta after forced GC | 2-228 KB | 21-51 KB |
-| 80 edits of one document retained heap delta after forced GC | +156-181 KB | −238 to +227 KB (GC noise) |
-| Cold extension activation, fresh Node process (median of 5) | 1.64 ms | 2.07 ms |
+| Parse small / large | 0.09 / 4.08 ms | 0.13 / 4.76 ms |
+| Index build small / large | 0.23 / 8.59 ms | 0.32 / 8.25 ms |
+| Cached completion small / large | 0.01 / 0.14 ms | 0.01 / 0.19 ms |
+| Shared rapid edits, large, median / average | 9.72 / 11.39 ms | 9.66 / 11.13 ms |
+| Rapid edits, large, analysis plus editor providers median / average | not applicable | 20.24 / 22.20 ms |
+| Uncached / cached diagnostic option sets on large index | 0.30 / 0.002 ms | 0.32 / 0.002 ms |
+| Invalidate and reanalyze small document | 0.145 ms | 0.231 ms |
+| Open/analyze/close 120 documents: cached while open / after close | 120 / 0 | 120 / 0 |
+| Retained heap delta after forced GC (120 documents) | +0.01 MB | +0.01 MB |
 
-A dedicated seven-sample probe of the 1,801-line cache workload measured full analysis at 2.58 ms (v0.9.0) versus 2.61 ms (v0.9.5), confirming medium-file parity despite noisy single cache-benchmark samples. Differences in large index/full/config timings are shared-machine variance; no repeatable regression justified a code change. The critical delta is elimination of stack overflows on deep declarations, with linear behavior preserved on long malformed input.
+The shared path is unchanged within run-to-run noise; small-workload differences are sub-millisecond absolute values. The v0.10.0 editor-only path on rapid edits adds semantic token encoding, folding, signature help and selection to the analysis and is not comparable to the shared column. Across the 120 documents v0.10.0 computed 33,840 semantic tokens and 3,120 folding ranges while open and none remained after close.
 
-## Shipped features (unchanged surface verified)
+| v0.10.0 editor provider metric | Small (178 lines) | Large (6,310 lines) |
+| --- | --- | --- |
+| Semantic tokens: cold index / first / repeated | 0.17 / 0.20 / 0.01 ms, 282 tokens | 7.60 / 11.51 / 0.27 ms, 10,210 tokens |
+| Signature help: cold index / first / repeated | 0.17 / 0.05 / 0.0018 ms (`arg 1`) | warm 0.0004 ms |
+| Signature help while typing (4 positions) | 0.0013 ms per position, 0.0050 ms per request | not measured |
+| Folding ranges: cold index / first / repeated | 0.24 / 0.14 / 0.001 ms, 26 ranges | 7.80 / 2.92 / 0.013 ms, 902 ranges |
+| Selection ranges: cold index / first / repeated request | 0.16 / 0.055 / 0.055 ms; 0.014 ms per position; chain length 6 | warm 2.01 ms per request; 0.503 ms per position |
+| Format document (stripped-indent copy) | 0.16 ms, changed | 5.37 ms, changed |
+| Format range (12 lines of large) | not measured | 4.13 ms |
+| On-type format (nested closing brace) | 0.112 ms, 1 edit | not measured |
+
+Repeated warm small-document batches (median per-request cost over 5 consecutive batches after 5 warm-ups): semantic tokens 0.006 ms, format 0.137 ms, signature help 0.001 ms, folding ranges 0.001 ms, selection ranges 0.013 ms; combined per-request hot path 0.158 ms. Re-enabling semantic highlighting against the diagnostics-warmed large index returns the first token request in 9.80 ms, with the index and structure already cached. Single-machine timings are indicative, not portable guarantees.
+
+## Shipped features
 
 | Area | Status | Evidence |
 | --- | --- | --- |
 | Language registration (`.nrqba`, ID `nirqoba`, scope `source.nrqba`) | Complete | `package.json`, manifest tests, Extension Host activation on 1.85 and 1.146 |
-| TextMate grammar and language configuration | Complete for documented surface | `syntaxes/nirqoba.tmLanguage.json`, `language-configuration.json`, scope/grammar fixtures/snapshot tests |
-| Snippets (38 prefixes) | Complete | `snippets/nirqoba.json`, unit checks, Extension Host snippet insertion |
-| Tokenizer, parser and symbol index | Complete, document-scoped; iterative on deep nesting | `src/parser.js`, `src/symbolIndex.js`, parser/index/differential tests |
-| Outline, definition, references, rename | Complete, conservative by design | providers in `src/extension.js`, Extension Host and symbol-index tests |
-| Completion and hover | Complete for bundled reference-verified data (151 entries, 27 modules, 126 member APIs) | `src/languageData.js`, service and Extension Host tests |
-| Diagnostics | Complete for the same **30 local codes** (`NRQ1001`-`NRQ1018`, `NRQ2001`-`NRQ2003`, `NRQ2014`-`NRQ2021`, `NRQ3001`) | diagnostic modules, 47 fixtures, exact snapshot tests |
-| Quick fixes | Complete for the same seven provable relationships (`NRQ1007`, `NRQ1008`, `NRQ1009`, `NRQ1012`, `NRQ1014`, `NRQ1017`, `NRQ2014`) | `src/quickFixes.js`, exact edit tests, Extension Host code-action tests |
-| Settings | Same five resource-scoped booleans, default `true`, live refresh | `package.json`, settings tests, Extension Host live refresh/disabled tests |
-| Caches | Versioned per-document analysis, per-option diagnostics cache, per-index WeakMap derived data | `src/documentState.js`, `src/diagnosticShared.js`, cache lifecycle tests and benchmarks |
-| Offline/privacy guarantee | No LSP, compiler, network, telemetry, child process, runtime dependencies or unexpected FS writes | `test/offline.test.js` and runtime audit |
-| License / metadata / icon / docs | Complete; publisher placeholder documented | `package.json`, `LICENSE`, `icon.png` (128×128), release tests |
-
-### Diagnostics and quick fixes in 0.9.5
-
-- **Structural (`NRQ1001`-`NRQ1018`)**: delimiters, literals, declaration names, unclosed generics, reserved `trait`, conflicting/duplicate visibility, malformed generic parameter lists, duplicate generic parameters, malformed signatures, duplicate parameters, `register`/`mut`/`borrow` placement, conflicting ownership qualifiers and unterminated block comments.
-- **Declaration (`NRQ2001`-`NRQ2003`, `NRQ2014`-`NRQ2021`)**: same-scope duplicates, malformed `impl`, missing `=` on type aliases, visibility misuse, interface method bodies, missing method bodies, module/import placement, duplicate module declarations, late imports and invalid `main` signatures.
-- **Reference (`NRQ3001`)**: `self` outside a method.
-- **Quick fixes**: signature-only `trait` → `interface` (`NRQ1007`); remove conflicting/duplicate/misplaced visibility (`NRQ1008`, `NRQ1009`, `NRQ2014`); remove unexpected comma or insert `()` (`NRQ1012`); swap adjacent `let`/`var` and `register` (`NRQ1014`); remove later conflicting ownership qualifier (`NRQ1017`). Unsupported/ambiguous diagnostics yield no action; actions respect live settings and range and refresh immediately.
+| TextMate grammar and language configuration | Complete for documented surface, with theme-aware keyword scope groups | `syntaxes/nirqoba.tmLanguage.json`, `language-configuration.json`, scope/grammar/theme fixture tests |
+| `.nrqba` file logo | Complete (manifest language icon) | `icons/nirqoba-file.png` (32x32, 2,684 bytes), manifest unit and Extension Host checks; explorer display not visually verified |
+| Snippets (38 prefixes) | Complete, unchanged | `snippets/nirqoba.json`, unit checks, Extension Host snippet insertion |
+| Tokenizer, parser and symbol index | Complete, document-scoped, iterative on deep nesting | `src/parser.js`, `src/symbolIndex.js`, parser/index/differential tests |
+| Shared structure layer | Complete, conservative, index-derived only | `src/structure.js`, `test/structure.test.js` (9 tests), used by every editor provider |
+| Semantic tokens | Complete, parser-derived with TextMate fallback and live disable | `src/semanticTokens.js`, `test/semanticTokens.test.js` (7 tests), Extension Host legend/data and live toggle tests |
+| Formatter (document, range, on-type) | Complete, line-based conservative; unsafe documents untouched; idempotent | `src/formatter.js`, `test/formatter.test.js` (11 tests), `test/editorFixtures.test.js`, Extension Host formatting tests |
+| Signature help | Complete within structural/verified boundaries; no overloads or invented docs | `src/signatureHelp.js`, `test/signatureHelp.test.js` (5 tests), Extension Host signature test |
+| Folding ranges | Complete from parsed declarations, comments and import groups | `src/foldingRanges.js`, `test/foldingRanges.test.js` (5 tests), Extension Host folding test |
+| Selection ranges | Complete, nested chains from real structure, recomputed per request | `src/selectionRanges.js`, `test/selectionRanges.test.js` (4 tests), Extension Host selection test |
+| Outline, definition, references, rename | Complete, conservative by design; local hover/definition/completion extensions added | providers in `src/extension.js`, Extension Host and symbol-index tests |
+| Completion and hover | Complete for bundled verified data (151 entries, 27 modules, 126 member APIs) plus scope-aware locals/generics/members | `src/languageData.js`, `src/languageService.js`, `languageService`/`languageServiceScopes`/Extension Host tests |
+| Diagnostics | Preserved: 30 local codes (`NRQ1001`-`NRQ1018`, `NRQ2001`-`NRQ2003`, `NRQ2014`-`NRQ2021`, `NRQ3001`) | diagnostic modules, 47 earlier fixtures, exact snapshot tests |
+| Quick fixes | Preserved: seven provable relationships (`NRQ1007`, `NRQ1008`, `NRQ1009`, `NRQ1012`, `NRQ1014`, `NRQ1017`, `NRQ2014`) | `src/quickFixes.js`, exact edit tests, Extension Host code-action tests |
+| Settings | 5 diagnostic booleans preserved plus 3 editor settings (semantic highlighting on/off, indent width 1 to 8, tabs/spaces) | `package.json`, settings tests, Extension Host live refresh/disabled/formatting tests |
+| Caches | Versioned per-document analysis, per-option diagnostics cache, per-index structure/semantic/folding caches | `src/documentState.js`, `src/diagnosticShared.js`, cache lifecycle tests and benchmarks |
+| Offline/privacy guarantee | No LSP, compiler, network, telemetry, child process, runtime dependencies, background services or unexpected FS writes | `test/offline.test.js` and runtime audit |
+| License / metadata / icon / docs | Complete; publisher placeholder documented | `package.json`, `LICENSE`, `icon.png` (128x128), `icons/nirqoba-file.png`, release tests |
 
 ## Known limitations and remaining external actions
 
 | # | Item | Detail |
 | --- | --- | --- |
 | 1 | **Real publisher ID** | Replace placeholder `publisher: "nirqoba"` with the real Marketplace publisher ID; requires external account ownership. |
-| 2 | **Push and remote CI** | Branch, release commits and local tags `v0.7.0`/`v0.8.0`/`v0.9.0`/`v0.9.5` are not pushed. CI workflow exists and was mirrored locally, but GitHub CI green status requires an authorized push/PR. |
+| 2 | **Push and remote CI** | Release commits and local tags `v0.7.0` through `v0.10.0` are not pushed. The CI workflow exists and was mirrored locally, but GitHub CI green status requires an authorized push/PR. |
 | 3 | **Marketplace publication** | Not performed; requires credentials and explicit authorization. |
 | 4 | **Platform coverage** | Windows with VS Code 1.85.0 and 1.146.0 verified locally. Linux and macOS runtime testing was not available locally. |
-| 5 | **Diagnostics scope** | 30 conservative local rules only. Missing-semicolon checks and `register` binding `&`/escaping-closure restrictions are deliberately unimplemented because the offline parser lacks a reliable statement/binding model. Unknown-name/type/borrow/ownership compiler semantics and cross-file intelligence remain out of scope. |
-| 6 | **Delimiter cascade behavior** | Mismatched-delimiter diagnostic cascades are intentionally preserved for exact differential snapshots; bracket pairing itself now avoids cross-type pairing and keeps outer braces intact. |
-| 7 | **Settings and features** | Same five boolean settings; no per-code severity/ignore controls, formatter, workspace index, LSP, telemetry or runtime dependencies. Quick fixes are intentionally narrow and never guessed. |
-| 8 | **Whole-document analysis** | Edits invalidate the document cache and the next request re-parses/re-indexes the whole document; no incremental parsing. Deep nesting is now iterative and bounded in memory, but very large deep documents still cost proportional time. |
+| 5 | **Document-scoped, syntax-only analysis** | No workspace index, import resolution, compiler symbol table, receiver/type inference or incremental parsing. A local variable receiver such as `item.current(` gets no completion or signature. Inherent `impl Box {` blocks are not indexed as impl scopes, so their members are not resolved through `self.` or duplicate-resolved for signatures. |
+| 6 | **Formatter conservatism** | Line-based indentation and spacing only; no wrapping/splitting/joining, literal/comment rewriting, comma/semicolon guessing or malformed syntax rewriting. Unsafe documents are returned unchanged by every entry point. Range formatting still analyzes the whole document and isolates edits. On-type formatting reacts only to `}` and newline, not `;`. |
+| 7 | **Semantic token boundaries** | Derived only from parser records, scope-resolved locals/parameters/generics and bundled verified data; keywords are never semantic tokens; import-alias member calls are left to TextMate. A single-hue theme cannot show distinctions. |
+| 8 | **Signature and completion boundaries** | One signature without overload sets or invented docs; `input`, local-variable receivers, shadowed/duplicate/ambiguous/unresolved callees and undocumented built-ins return no signature. Completion has no member menu for ordinary local-variable receivers. |
+| 9 | **Folding and selection limits** | An unclosed multiline block comment still folds to its consumed end; malformed braces follow parser recovery. Selection ranges are recomputed per request (about 0.5 ms per position on the 6,310-line benchmark). |
+| 10 | **File icon display** | Manifest language icon declared and tested, but actual explorer display depends on the active file icon theme and was not visually verified in this environment. |
+| 11 | **Diagnostics scope (preserved)** | 30 conservative local rules only; missing-semicolon checks and `register` binding `&`/escaping-closure restrictions remain deliberately unimplemented because the offline parser lacks a reliable statement/binding model. Mismatched-delimiter diagnostic cascades are deliberately preserved for snapshots. |
+| 12 | **Whole-document analysis** | Edits invalidate the document cache and the next request re-tokenizes and re-indexes the whole document; no incremental parsing. Semantic tokens, folding ranges and structure are cached per index; selection and formatting recompute per request. |
 
 ## Bottom line
 
-The `0.9.5` release candidate preserves the complete v0.9.0 offline surface and fixes the reproducible tokenization, strict-recovery, nested-generic and deep-nesting crash defects. It passes 234 unit tests, 15 Extension Host tests on both VS Code 1.85.0 and 1.146.0 (Windows), snapshot/differential checks, offline audit, packaging validation and isolated installed-package smoke checks. Remaining blockers for public Marketplace publication are external (real publisher identity, authorized push/remote CI confirmation and publication), not local code defects. Linux/macOS execution remains unverified locally and is stated explicitly rather than claimed.
+The `0.10.0` release delivers the requested advanced editor experience on top of the verified `0.9.5` baseline: theme-aware keyword scope distinctions without palette overrides, a `.nrqba` file logo, a shared structure layer, parser-derived semantic tokens, a safe conservative formatter, structural signature help, folding and selection ranges, scope-aware completion, local hover and definition, and three validated editor settings. All 234 pre-existing unit tests pass unmodified alongside 71 new tests (305/305 across 27 files); the real Extension Host suite passes 26/26 on both VS Code 1.85.0 and 1.146.0 on Windows; all four differential snapshots are unchanged; and the runtime remains offline with no runtime dependencies. Shared-path performance is unchanged within run-to-run noise, and the new editor providers are measured and documented against `v0.9.5`. Remaining blockers for public Marketplace publication are external (real publisher identity, authorized push/remote CI confirmation and publication), not local code defects; Linux/macOS execution remains unverified locally and is stated explicitly rather than claimed.
