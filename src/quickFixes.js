@@ -63,12 +63,25 @@ function diagnosticCode(diagnostic) {
   return undefined;
 }
 
-function tokenForDiagnostic(index, text, diagnostic) {
+function offsetAtLineStarts(lineStarts, textLength, position) {
+  const line = position && typeof position.line === 'number' ? position.line : 0;
+  const character =
+    position && typeof position.character === 'number' ? position.character : 0;
+  if (line < 0) {
+    return Math.min(Math.max(character, 0), textLength);
+  }
+  if (line >= lineStarts.length) {
+    return textLength;
+  }
+  return Math.min(lineStarts[line] + Math.max(character, 0), textLength);
+}
+
+function tokenForDiagnostic(index, textLength, lineStarts, diagnostic) {
   if (!diagnostic || !diagnostic.range) {
     return undefined;
   }
-  const start = offsetAtPosition(text, diagnostic.range.start);
-  const end = offsetAtPosition(text, diagnostic.range.end);
+  const start = offsetAtLineStarts(lineStarts, textLength, diagnostic.range.start);
+  const end = offsetAtLineStarts(lineStarts, textLength, diagnostic.range.end);
   const tokenIndex = index.tokenIndexByStart.get(start);
   if (tokenIndex === undefined) {
     return undefined;
@@ -166,17 +179,21 @@ function traitBodyIsSignatureOnly(index, traitIndex) {
 }
 
 function buildQuickFixes(index, diagnostics) {
+  const list = diagnostics || [];
+  if (list.length === 0) {
+    return [];
+  }
   const text = index.text;
   const lineStarts = computeLineStarts(text);
   const fixes = [];
   const seen = new Set();
 
-  for (const diagnostic of diagnostics || []) {
+  for (const diagnostic of list) {
     const code = diagnosticCode(diagnostic);
     if (!code) {
       continue;
     }
-    const entry = tokenForDiagnostic(index, text, diagnostic);
+    const entry = tokenForDiagnostic(index, text.length, lineStarts, diagnostic);
     let fix;
 
     if (code === 'NRQ1008' || code === 'NRQ1009' || code === 'NRQ2014') {
