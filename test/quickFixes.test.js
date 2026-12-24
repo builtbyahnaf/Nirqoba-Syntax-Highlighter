@@ -5,7 +5,12 @@ const assert = require('node:assert/strict');
 
 const { buildSymbolIndex } = require('../src/symbolIndex');
 const { analyze, diagnoseIndex } = require('../src/diagnostics');
-const { buildQuickFixes } = require('../src/quickFixes');
+const {
+  buildQuickFixes,
+  computeLineStarts,
+  positionAtOffset,
+  offsetAtPosition
+} = require('../src/quickFixes');
 
 function offsetForPosition(text, position) {
   let line = 0;
@@ -430,6 +435,33 @@ test('quick fixes ignore keywords in comments and strings', () => {
   const ambiguous = fixesFor(commentKeepsRegisterAmbiguous);
   assert.deepEqual(ambiguous.diagnostics.map((diagnostic) => diagnostic.code), ['NRQ1014']);
   assert.deepEqual(ambiguous.fixes, []);
+});
+
+test('line-start offset mapping and CRLF quick-fix edits stay exact', () => {
+  assert.deepEqual(computeLineStarts(''), [0]);
+  const mixed = 'a\r\nb\n\nc';
+  const starts = computeLineStarts(mixed);
+  assert.deepEqual(starts, [0, 3, 5, 6]);
+  for (let offset = 0; offset <= mixed.length; offset += 1) {
+    const position = positionAtOffset(starts, offset);
+    assert.equal(offsetAtPosition(mixed, position), offset);
+  }
+  assert.deepEqual(positionAtOffset(starts, mixed.length), { line: 3, character: 1 });
+  assert.equal(offsetAtPosition(mixed, { line: 0, character: 99 }), mixed.length);
+  assert.equal(offsetAtPosition(mixed, { line: 99, character: 0 }), mixed.length);
+  assert.equal(offsetAtPosition('', { line: 4, character: 2 }), 0);
+
+  const crlfText =
+    'module app;\r\npublic public int function value() {\r\n    return 1;\r\n}';
+  const crlf = singleFix(crlfText, 'NRQ1009');
+  assert.equal(
+    applyEdits(crlfText, crlf.fix.edits),
+    'module app;\r\npublic int function value() {\r\n    return 1;\r\n}'
+  );
+
+  const emptyIndex = buildSymbolIndex('module app;\nint function main() { return 0; }');
+  assert.deepEqual(buildQuickFixes(emptyIndex, []), []);
+  assert.deepEqual(buildQuickFixes(emptyIndex, undefined), []);
 });
 
 test('quick fixes stay exact on large diagnostic-heavy documents', () => {
