@@ -78,7 +78,6 @@ test('diagnostic settings are contributed with v0.7.0-compatible defaults', () =
     'nirqoba.diagnostics.reference',
     'nirqoba.diagnostics.showInformation'
   ];
-  assert.deepEqual(Object.keys(properties).sort(), expectedKeys.slice().sort());
   for (const key of expectedKeys) {
     const property = properties[key];
     assert.equal(property.type, 'boolean', `${key} should be boolean`);
@@ -87,6 +86,43 @@ test('diagnostic settings are contributed with v0.7.0-compatible defaults', () =
     assert.equal(typeof property.description, 'string');
     assert.ok(property.description.length > 20, `${key} should have a useful description`);
   }
+});
+
+test('editor settings are contributed with validation-friendly metadata', () => {
+  const properties = pkg.contributes.configuration.properties;
+  assert.deepEqual(
+    Object.keys(properties).sort(),
+    [
+      'nirqoba.diagnostics.declaration',
+      'nirqoba.diagnostics.enabled',
+      'nirqoba.diagnostics.reference',
+      'nirqoba.diagnostics.showInformation',
+      'nirqoba.diagnostics.structural',
+      'nirqoba.format.indentWidth',
+      'nirqoba.format.useTabs',
+      'nirqoba.semanticHighlighting.enabled'
+    ]
+  );
+
+  const semantic = properties['nirqoba.semanticHighlighting.enabled'];
+  assert.equal(semantic.type, 'boolean');
+  assert.equal(semantic.default, true);
+  assert.equal(semantic.scope, 'resource');
+  assert.ok(semantic.description.length > 20);
+
+  const indentWidth = properties['nirqoba.format.indentWidth'];
+  assert.equal(indentWidth.type, 'integer');
+  assert.equal(indentWidth.default, 4);
+  assert.equal(indentWidth.minimum, 1);
+  assert.equal(indentWidth.maximum, 8);
+  assert.equal(indentWidth.scope, 'resource');
+  assert.ok(indentWidth.description.length > 20);
+
+  const useTabs = properties['nirqoba.format.useTabs'];
+  assert.equal(useTabs.type, 'boolean');
+  assert.equal(useTabs.default, false);
+  assert.equal(useTabs.scope, 'resource');
+  assert.ok(useTabs.description.length > 20);
 });
 
 test('test and packaging scripts are present', () => {
