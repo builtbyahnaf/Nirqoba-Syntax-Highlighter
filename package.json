@@ -5,6 +5,15 @@
   "version": "0.6.0",
   "publisher": "nirqoba",
   "license": "MIT",
+  "icon": "icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/builtbyahnaf/Nirqoba-Syntax-Highlighter.git"
+  },
+  "bugs": {
+    "url": "https://github.com/builtbyahnaf/Nirqoba-Syntax-Highlighter/issues"
+  },
+  "homepage": "https://github.com/builtbyahnaf/Nirqoba-Syntax-Highlighter#readme",
   "main": "./src/extension.js",
   "engines": {
     "vscode": "^1.85.0"
