@@ -256,6 +256,28 @@ test('standard library receivers are recognised as qualified calls', async () =>
   }
 });
 
+test('standard library type-qualified calls are recognised', async () => {
+  for (const [line, moduleName, typeName, fn] of [
+    ['let rng = random.Rng.from_seed(7 as uint64);', 'random', 'Rng', 'from_seed'],
+    ['let rng = random.Rng.with_stream(1 as uint64, 2 as uint64);', 'random', 'Rng', 'with_stream'],
+    ['let rng = random.Rng.new(7 as uint64);', 'random', 'Rng', 'new'],
+    ['let term = terminal.Terminal.new();', 'terminal', 'Terminal', 'new'],
+    ['let key = terminal.KeyEvent.empty();', 'terminal', 'KeyEvent', 'empty']
+  ]) {
+    const tokens = await tokenizeLine(line);
+    assertTokenScope(tokens, moduleName, 'support.class.builtin.nirqoba');
+    assertTokenScope(tokens, typeName, 'support.type.builtin.nirqoba');
+    assertTokenScope(tokens, fn, 'support.function.builtin.nirqoba');
+  }
+
+  const local = await tokenizeLine('let item = widget.Terminal.new();');
+  assert.equal(
+    local.some((token) => token.scopes.includes('support.function.builtin.nirqoba')),
+    false,
+    'non-standard module chains must not be highlighted as builtins'
+  );
+});
+
 test('annotations are recognised', async () => {
   const tokens = await tokenizeLine('@repr(C)');
   assertTokenScope(tokens, '@', 'punctuation.definition.annotation.nirqoba');

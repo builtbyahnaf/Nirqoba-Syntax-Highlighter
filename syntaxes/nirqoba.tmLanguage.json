@@ -410,6 +410,17 @@
             "2": { "name": "punctuation.accessor.nirqoba" },
             "3": { "name": "support.function.builtin.nirqoba" }
           }
+        },
+        {
+          "name": "meta.builtin.qualified-call.nirqoba",
+          "match": "\\b(random|terminal)(\\.)(Rng|Terminal|KeyEvent)(\\.)([A-Za-z_][A-Za-z0-9_]*)(?=\\s*(?:<[^()\\n]*>\\s*)?\\()",
+          "captures": {
+            "1": { "name": "support.class.builtin.nirqoba" },
+            "2": { "name": "punctuation.accessor.nirqoba" },
+            "3": { "name": "support.type.builtin.nirqoba" },
+            "4": { "name": "punctuation.accessor.nirqoba" },
+            "5": { "name": "support.function.builtin.nirqoba" }
+          }
         }
       ]
     },
