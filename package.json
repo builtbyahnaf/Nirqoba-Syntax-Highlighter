@@ -66,10 +66,12 @@
   "scripts": {
     "test": "node scripts/run-unit-tests.js",
     "test:unit": "node scripts/run-unit-tests.js",
+    "test:integration": "node test/extensionHost/runTest.js",
     "vscode:prepublish": "npm test",
     "package": "vsce package --no-dependencies --allow-missing-repository"
   },
   "devDependencies": {
+    "@vscode/test-electron": "^4.0.0",
     "@vscode/vsce": "^4.1.1",
     "vscode-oniguruma": "^2.0.1",
     "vscode-textmate": "^9.4.1"
