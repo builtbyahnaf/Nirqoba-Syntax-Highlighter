@@ -18,6 +18,7 @@ const RUNTIME_FILES = [
   'src/diagnosticShared.js',
   'src/diagnosticStructural.js',
   'src/diagnosticSymbols.js',
+  'src/diagnosticDeclarations.js',
   'src/diagnostics.js'
 ];
 
@@ -83,6 +84,7 @@ test('all runtime resources exist and are not ignored', () => {
     'src/diagnosticShared.js',
     'src/diagnosticStructural.js',
     'src/diagnosticSymbols.js',
+    'src/diagnosticDeclarations.js',
     'src/diagnostics.js'
   ];
 
