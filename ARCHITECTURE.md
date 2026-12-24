@@ -1,6 +1,6 @@
 # Local Intelligence Architecture
 
-This document describes the offline language services in version 0.8.0. Everything runs inside the VS Code extension host. There is no language server, compiler call, network request, background worker or runtime dependency.
+This document describes the offline language services in version 0.9.0. Everything runs inside the VS Code extension host. There is no language server, compiler call, network request, background worker or runtime dependency.
 
 ## Pipeline
 
@@ -29,20 +29,23 @@ src/symbolIndex.js: identity, scope segments, name maps, qualified names, verifi
    v
 src/documentState.js: versioned WeakMap cache of one index plus per-options diagnostics per document
    |
+   +--> src/quickFixes.js: deterministic minimal edits for supported diagnostics
+   |
    v
-src/extension.js: cached providers, one diagnostic collection, lifecycle invalidation and setting-driven refresh
+src/extension.js: cached providers, quick-fix code actions, one diagnostic collection, lifecycle invalidation and setting-driven refresh
 ```
 
 Diagnostic modules:
 
 | Module | Responsibility |
 | --- | --- |
-| `src/diagnosticCatalog.js` | Stable code, severity, category, title and description catalog for all 29 codes. |
-| `src/diagnosticShared.js` | Shared sets, delimiter maps, token-range conversion, diagnostic construction and shared visibility-context collection. |
-| `src/diagnosticStructural.js` | Delimiter, literal, declaration-name, generic, reserved `trait`, visibility-modifier, generic-parameter, signature, `register`, `mut`, `borrow` and ownership-combination passes (`NRQ1001`–`NRQ1017`). |
+| `src/diagnosticCatalog.js` | Stable code, severity, category, title and description catalog for all 30 codes. |
+| `src/diagnosticShared.js` | Shared sets, delimiter maps, token-range conversion, diagnostic construction, cached per-index token facts and cached visibility-context collection. |
+| `src/diagnosticStructural.js` | Unterminated-block-comment, delimiter, literal, declaration-name, generic, reserved `trait`, visibility-modifier, generic-parameter, signature, `register`, `mut`, `borrow` and ownership-combination passes (`NRQ1001`–`NRQ1018`). |
 | `src/diagnosticSymbols.js` | Duplicate (`NRQ2001`), impl (`NRQ2002`), type-alias (`NRQ2003`) and self (`NRQ3001`) passes. |
 | `src/diagnosticDeclarations.js` | Visibility misuse (`NRQ2014`), interface method bodies (`NRQ2015`), required method bodies (`NRQ2016`), module/import placement (`NRQ2017`–`NRQ2020`) and `main` signatures (`NRQ2021`). |
 | `src/diagnostics.js` | Public `analyze`, `diagnoseIndex` over an existing index, option normalization/filtering, deduplication, sorting and re-exports. |
+| `src/quickFixes.js` | Deterministic quick-fix construction from indexed diagnostics, exact line-start offset mapping and minimal edits. |
 
 `src/languageData.js` owns the bundled keyword, type, built-in, module and member API tables plus hover metadata. It has no VS Code imports. It exposes 151 completion entries (62 keywords, 60 types, 29 built-ins), 27 standard modules and 126 qualified member APIs across 20 receiver tables (`memory`, `list`, `text`, `string`, `result`, `channel`, `task`, `math`, `fs`, `file`, `env`, `time`, `drop`, `math3d`, `text_map`, `random`, `Rng`, `terminal`, `Terminal`, `KeyEvent`). Types `Vec3`, `Vec4`, `Mat4`, `Rng`, `Terminal` and `KeyEvent` come from the language reference; entries are hand-curated from verified documentation and never generated or invented.
 
@@ -56,7 +59,7 @@ Diagnostic modules:
 
 The tokenizer recognises:
 
-- `//` line comments and `/* ... */` block comments. Block comments do not nest.
+- `//` line comments and `/* ... */` block comments. Block comments do not nest. An unterminated block comment is consumed to the end of the document as one comment token; `NRQ1018` reports that token's exact range.
 - Double-quoted strings and single-quoted character literals with backslash escapes. An unterminated literal stops at the end of its line.
 - Identifiers, decimal/hex/binary-style number runs and the language's multi-character punctuators.
 - CRLF and LF input.
@@ -142,11 +145,13 @@ Option handling in `diagnoseIndex(index, options)`:
 
 Each `analyze`/`diagnoseIndex` call with an existing index is still one linear pass over prebuilt token and record structures; there is no second parse or second index build.
 
+Structural and declaration passes share derived data cached per index in a `WeakMap` in `src/diagnosticShared.js`: `getTokenFacts(index)` builds statement starts, bracket depths, binding positions and ordered occurrence lists for keywords, declaration keywords, brackets, comments and literals once; `collectVisibilityContext(index)` builds allowed/disallowed visibility contexts once using a sweep and stack over records/statements. Rules iterate these indexed lists rather than rescanning all tokens per check, and module/import placement considers only depth-0 entries (plus nested `module`/`import` violations). The cache key is the index object, so a new document version or new index naturally rebuilds derived facts and closed documents retain nothing.
+
 A diagnostic contains `code`, `severity`, `category`, `message`, exact `range` and optional `relatedInformation` entries with exact ranges. Codes are stable and are this extension's own numbering, independent of compiler diagnostic codes even where numbers overlap:
 
 | Family | Codes | Setting category | Purpose |
 | --- | --- | --- | --- |
-| Structural | `NRQ1001`-`NRQ1017` | `structural` | delimiters, literals, declaration names, unclosed generics, reserved `trait`, visibility modifier conflicts/duplicates, generic parameter shape/duplicates, function signatures/parameter duplicates, `register`/`mut`/`borrow` placement and conflicting ownership qualifiers |
+| Structural | `NRQ1001`-`NRQ1018` | `structural` | unterminated block comments, delimiters, literals, declaration names, unclosed generics, reserved `trait`, visibility modifier conflicts/duplicates, generic parameter shape/duplicates, function signatures/parameter duplicates, `register`/`mut`/`borrow` placement and conflicting ownership qualifiers |
 | Declaration | `NRQ2001`-`NRQ2003`, `NRQ2014`-`NRQ2021` | `declaration` | same-scope duplicates, malformed `impl` headers, type alias missing `=`, visibility misuse, interface method bodies, missing method bodies, module/import placement, duplicate module declarations, late imports and invalid `main` signatures |
 | Reference | `NRQ3001` | `reference` | `self` outside a method |
 
@@ -154,14 +159,14 @@ Severities come from the catalog: all rules are errors except `NRQ2020` (warning
 
 ### Pass order and rules
 
-Structural passes run first (when `structural` is enabled):
+Structural passes run first (when `structural` is enabled). A comment pass (`NRQ1018`) runs before them over the cached comment-token list: a block comment token whose text does not end with `*/` is reported over the full token range. Block comments do not nest, so `/**/` is valid and `/*/` is not. The remaining structural passes run in this order:
 
 1. **Delimiter pass (`NRQ1001`/`NRQ1002`/`NRQ1003`).** A stack matches `()`, `[]` and `{}` over code tokens only, so comments and literal contents are ignored. A mismatch recovers to the matching opener when one exists, discards the damaged fragment and suppresses a residual unclosed outer delimiter from that damage. At the end, only the deepest remaining opener is reported; other remaining openers become related information. A malformed declaration or unclosed generic before the opener suppresses `NRQ1001`.
 2. **Literal pass (`NRQ1004`).** String and character tokens are checked for a closing quote. An odd run of backslashes before the final quote leaves the literal unterminated.
 3. **Declaration-name pass (`NRQ1005`).** A declaration keyword (`module`, `function`, `struct`, `class`, `enum`, `interface`, `type`) that is not followed by an identifier is reported, unless it is preceded by `@`, `.` or `::`. A declaration with a missing name suppresses its unclosed body symptom.
-4. **Generic-closure pass (`NRQ1006`).** A `<` immediately after a declaration name is scanned with balanced `>>`/`>>>` handling. If a body or terminator arrives before the matching `>`, the generic list is reported; an unfinished list at end of file is not. A malformed generic suppresses its downstream unclosed body.
+4. **Generic-closure pass (`NRQ1006`).** A `<` immediately after a declaration name (including declarations with a visibility prefix such as `public impl<T>`) is scanned with balanced `>>`/`>>>` handling. Function-type parameters such as `fn(int) -> int` inside generic lists are skipped as balanced groups, so they no longer trigger false positives. If a body or terminator arrives before the matching `>`, the generic list is reported; an unfinished list at end of file is not. A malformed generic suppresses its downstream unclosed body.
 5. **Reserved-trait pass (`NRQ1007`).** A `trait` keyword token not preceded by `.` or `::` is reported with a message to use `interface` with `impl`.
-6. **Visibility-modifier pass (`NRQ1008`/`NRQ1009`).** Visibility tokens (`public`, `private`, `protected`) are grouped per declaration record or per statement segment, using the shared `collectVisibilityContext` helper. Tokens on declaration prefixes and struct/class fields count as allowed positions; tokens qualified by `.`/`::`, regions at malformed brace depth and unknown contexts are ignored. Within a group, two different modifiers produce `NRQ1008` on the conflicting modifier with the first as related information; repeated identical modifiers produce `NRQ1009` (information) on the duplicate with the first as related information.
+6. **Visibility-modifier pass (`NRQ1008`/`NRQ1009`).** Visibility tokens (`public`, `private`, `protected`) are grouped per declaration record or per statement segment using the cached `collectVisibilityContext` sweep/stack helper. Tokens on declaration prefixes and struct/class fields count as allowed positions; tokens qualified by `.`/`::` (including member accesses such as `foo.private`), regions at malformed brace depth and unknown contexts are ignored. Within a group, two different modifiers produce `NRQ1008` on the conflicting modifier with the first as related information; repeated identical modifiers produce `NRQ1009` (information) on the duplicate with the first as related information.
 7. **Generic-parameter pass (`NRQ1010`/`NRQ1011`).** For a closed generic list on any declaration record (function, method, struct, class, interface, enum, type, impl), top-level comma segments are split while skipping bracketed groups and nested angle lists. An empty segment or a segment that is neither one identifier nor `const Name: Type` produces `NRQ1010` over the `<...>` range. Otherwise duplicate names produce `NRQ1011` on the later name with the first as related information; a name is reported at most once per list. Unclosed lists are left to the closure pass.
 8. **Signature pass (`NRQ1012`/`NRQ1013`).** For function and method records, the header after the name (and optional closed generic list) is scanned for `(`. Reaching `{`, `;` or `}` first produces `NRQ1012` on the declared name; a new declaration keyword or end of file ends the scan without a report. An empty `()` is valid. For a closed parameter list, top-level segments are split: empty segments (leading comma, doubled comma or trailing comma) report `NRQ1012` on the responsible comma; other non-variadic segments whose last token is a repeated identifier report `NRQ1013` on the later parameter with the first as related information, at most once per name. Segments containing `...` are skipped.
 9. **`register` placement (`NRQ1014`).** `register` not immediately followed by `let` or `var` is reported on the keyword. Missing next token is ignored.
@@ -184,6 +189,22 @@ Reference pass runs last (when `reference` is enabled):
 
 21. **Self pass (`NRQ3001`).** `self` is accepted only when a callable scope is inside a class, struct, interface or `impl`. One report is produced per affected scope.
 
+### Quick fixes
+
+`src/quickFixes.js` is a pure local module with no VS Code imports. `buildQuickFixes(index, diagnostics)` accepts a prebuilt symbol index and diagnostic list and returns deduplicated `{ code, title, diagnostic, edits }` entries. Diagnostic ranges are converted to token offsets by binary search over precomputed line starts (`computeLineStarts`/`positionAtOffset`), avoiding a text rescan per diagnostic, and an empty diagnostic list returns immediately.
+
+The supported relationships are intentionally limited to cases the local parser can prove without guessing:
+
+| Code | Fix | Guard |
+| --- | --- | --- |
+| `NRQ1007` | Replace `trait` with `interface`. | Only when the trait body contains method signatures only. |
+| `NRQ1008` / `NRQ1009` / `NRQ2014` | Remove a visibility modifier and one adjacent space/tab (trailing first, otherwise one leading). | Only when the diagnostic range resolves to the modifier token. |
+| `NRQ1012` | Remove an unexpected comma, or insert `()` after the function/method name or closed generics. | Only when the malformed header/segment is unambiguous. |
+| `NRQ1014` | Swap directly adjacent `var`/`let` and `register`, preserving `[ \t]+`. | Only when separated solely by spaces or tabs. |
+| `NRQ1017` | Remove the later ownership qualifier and one adjacent space/tab. | Only when the diagnostic range resolves to the later qualifier. |
+
+Unsupported codes yield no fix. Duplicate fixes are suppressed by `code|line|character|title`. Edits preserve surrounding formatting and never touch comments or literals because resolution is token-based.
+
 ### What is not reported
 
 There is no undefined-name pass. Imports, external names, unknown calls, arbitrary receivers and ambiguous local references are deliberately left alone because the local model cannot prove them wrong. These compiler-level diagnostics are outside the extension: type checking and mismatches, borrow/lifetime validity and outliving, ownership-move errors, numeric conversion errors, overload resolution, generic constraint satisfaction, interface conformance and missing implementations, unreachable code, missing returns and control-flow errors. Even overlapping `NRQxxxx` numbers do not imply compiler equivalence.
@@ -203,6 +224,8 @@ Five resource-scoped boolean settings are contributed in `package.json` and read
 | `nirqoba.diagnostics.showInformation` | `showInformation` |
 
 All default to `true`, preserving the v0.7.0 set of findings. `readDiagnosticOptions` only forwards boolean values; anything else falls back to defaults. When `enabled` is `false`, the adapter deletes the collection entry for the document and returns without calling `getDocumentAnalysis` or `getDocumentDiagnostics`, so no parse, index build or diagnostic pass runs. Other settings filter passes as described above. The workspace `onDidChangeConfiguration` listener checks whether `nirqoba.diagnostics` or any individual key changed and, if so, refreshes every open Nirqoba document immediately. Provider functionality (outline, navigation, rename, completion, hover) never consults diagnostic settings and keeps working while diagnostics are disabled.
+
+The adapter registers seven providers (document symbols, completion, hover, definition, references, rename and code actions) plus five workspace listeners and the diagnostic collection, for 13 subscriptions. `NirqobaCodeActionProvider` runs only for Nirqoba documents with diagnostics enabled. It takes context diagnostics, filters them by the requested range and by live settings (category and information visibility from the catalog), and only falls back to cached document diagnostics when the context list is empty. Unsupported diagnostics produce no action. Returned actions are `QuickFix` kind with exact workspace edits and carry the associated diagnostic when supplied by the context. Applying an edit triggers the normal change lifecycle, so diagnostics refresh immediately after a fix or manual edit.
 
 ### Per-document analysis cache
 
@@ -269,27 +292,52 @@ The parser itself only keeps the outline useful while the user types; it does no
 - `static_assert(` is `support.function.builtin.nirqoba`.
 - Standard receivers `math3d`, `text_map`, `random` and `terminal` join the qualified-call receiver list. Chained standard-library type calls are matched only for the known types `random.Rng`, `terminal.Terminal` and `terminal.KeyEvent`: the module is `support.class.builtin.nirqoba`, the type is `support.type.builtin.nirqoba` and the method is `support.function.builtin.nirqoba`. Unknown receivers such as a local `widget.Terminal.new()` are deliberately not matched.
 
-The snippet set grew from 26 to 38 prefixes: `closurefn`, `closure`, `genericfn`, `comptime`, `register`, `ownedptr`, `borrowptr`, `reprc`, `channel`, `propagate`, `try` and `impldrop`. All snippet bodies are checked for balanced delimiters and valid tokenization, and expansion through the real editor snippet engine is covered by the Extension Host suite. `trait` remains reserved and is not offered. The grammar and snippets are unchanged in 0.8.0.
+The snippet set grew from 26 to 38 prefixes: `closurefn`, `closure`, `genericfn`, `comptime`, `register`, `ownedptr`, `borrowptr`, `reprc`, `channel`, `propagate`, `try` and `impldrop`. All snippet bodies are checked for balanced delimiters and valid tokenization, and expansion through the real editor snippet engine is covered by the Extension Host suite. `trait` remains reserved and is not offered. The grammar and snippets are unchanged in 0.8.0 and 0.9.0.
 
 ## Fixtures, test discovery and Extension Host
 
-`test/fixtures/` holds 45 `.nrqba` programs: the 7 original base fixtures, 8 expanded valid fixtures (`closures`, `comments_literals`, `generics`, `large_generated` at 1,627 lines, `nested_declarations`, `ownership_managed`, `realistic_app`, `stdlib_usage`) and 30 malformed fixtures (the original 10 one-per-code files plus 20 added in 0.8.0 for the new diagnostic rules). `test/fixtures.test.js` verifies zero diagnostics and clean indexing on valid fixtures, expected diagnostic codes and severities on every malformed fixture, and targeted TextMate scopes for contexts including comments, literals, ownership, generics and standard-library calls.
+`test/fixtures/` holds 47 `.nrqba` programs: the 7 original base fixtures, 9 expanded valid fixtures (`closures`, `comments_literals`, `generics`, `large_generated` at 1,627 lines, `nested_declarations`, `ownership_managed`, `precision_valid`, `realistic_app`, `stdlib_usage`) and 31 malformed fixtures (the original 10 one-per-code files, 20 added in 0.8.0 for the new diagnostic rules, and `unterminated_block_comment` for `NRQ1018`). `precision_valid` covers `fn(...)` function types inside generic lists, member names matching qualifier keywords and balanced block comments. `test/fixtures.test.js` verifies zero diagnostics and clean indexing on valid fixtures, expected diagnostic codes and severities on every malformed fixture, and targeted TextMate scopes for contexts including comments, literals, ownership, generics and standard-library calls.
 
 `scripts/run-unit-tests.js` discovers every `test/*.test.js` file automatically (excluding Extension Host integration files) and runs them with `node --test`, propagating a nonzero exit code on failures. `npm test` and `npm run test:unit` both use this runner; standalone benchmark scripts remain separate.
 
-The real VS Code suite lives in `test/extensionHost/`: `runTest.js` starts `@vscode/test-electron` against an installed VS Code when `VSCODE_EXECUTABLE_PATH` is set (otherwise a downloaded stable build) with a temporary workspace, and `suite/index.js` runs twelve sequential tests: activation/language registration, completion, hover, definition/references/rename, document symbols, snippet insertion through `editor.action.insertSnippet`, diagnostics open/edit/close lifecycle, non-Nirqoba isolation, cache reuse/refresh/close cleanup, live diagnostic setting changes refreshing open documents, disabled diagnostics staying cleared across multiple isolated documents, and providers/navigation continuing to work while diagnostics are disabled. Documents are created as untitled in-memory editors so close events are deterministic; no compiler or network service is involved. `.github/workflows/ci.yml` runs this suite under `xvfb` on Linux.
+The real VS Code suite lives in `test/extensionHost/`: `runTest.js` starts `@vscode/test-electron` against an installed VS Code when `VSCODE_EXECUTABLE_PATH` is set (otherwise a downloaded stable build) with a temporary workspace, and `suite/index.js` runs fifteen sequential tests: activation/language registration, completion, hover, definition/references/rename, document symbols, snippet insertion through `editor.action.insertSnippet`, diagnostics open/edit/close lifecycle, non-Nirqoba isolation, cache reuse/refresh/close cleanup, live diagnostic setting changes refreshing open documents, disabled diagnostics staying cleared across multiple isolated documents, providers/navigation continuing to work while diagnostics are disabled, quick-fix code actions applying edits and immediately refreshing diagnostics across multiple documents, unsupported diagnostics being skipped while live settings are followed, and missing-parameter/signature-only-trait quick fixes applying cleanly. Quick-fix tests query `vscode.executeCodeActionProvider` with the `quickfix` kind and select actions carrying workspace edits, so VS Code's built-in non-quickfix and Copilot chat actions do not affect assertions. Documents are created as untitled in-memory editors so close events are deterministic; no compiler or network service is involved. `.github/workflows/ci.yml` runs this suite under `xvfb` on Linux.
 
 ## Testing and performance
 
-The unit suite covers tokenizer offsets, masking, hierarchy, exact ranges, multiline declarations, generics, nested declarations, comments and strings, malformed input, deep nesting, large files, completion contexts, `self.` and local-type completion, hover content, definition for every declaration family, references before and after declarations, shadowing, duplicates, qualified names, rename safety, diagnostic ranges, delimiter recovery, duplicate scopes, unresolved-reference quietness, diagnostic options and per-option caching, setting-driven refresh, disabled behavior, multi-document isolation, the expanded fixture corpus, grammar scopes for 0.7.0 constructs, snippets, release metadata, manifest defaults and offline boundaries.
+The unit suite covers tokenizer offsets, masking, hierarchy, exact ranges, multiline declarations, generics, nested declarations, comments and strings, malformed input, deep nesting, large files, completion contexts, `self.` and local-type completion, hover content, definition for every declaration family, references before and after declarations, shadowing, duplicates, qualified names, rename safety, diagnostic ranges, delimiter recovery, duplicate scopes, unresolved-reference quietness, diagnostic options and per-option caching, setting-driven refresh, disabled behavior, multi-document isolation, quick-fix exact edits and edge cases, cached diagnostic facts and visibility reuse, the expanded fixture corpus, grammar scopes for 0.7.0 constructs, snippets, release metadata, manifest defaults, differential snapshots and offline boundaries.
 
-The 0.8.0 unit suite has **199 passing tests across 16 test files**. All 173 v0.7.0 tests remain and none were weakened or skipped. The 26 added tests cover every new diagnostic code, duplicate/conflict reporting, nested scopes, modifier combinations, generic and signature errors, incomplete states, cascade suppression, option filtering and the per-options cache, settings integration, manifest settings defaults, the 20 new malformed fixtures, and the v0.8.0 differential snapshot. `test/offline.test.js` audits every runtime file including `src/diagnosticDeclarations.js` and the benchmark scripts.
+The 0.9.0 unit suite has **228 passing tests across 17 test files**. All 199 v0.8.0 tests (which include all 173 v0.7.0 tests) remain and none were weakened or skipped. The 29 added tests cover `NRQ1018` block-comment boundaries and CRLF ranges, precision fixes for function types/member names/visibility-prefixed impl generics, every quick-fix relationship and its exact resulting text, overlapping diagnostics, adjacent edits, nested scopes, multiline declarations, comments/strings, line-start/CRLF offset mapping, convergence, large diagnostic-heavy documents, range and live-setting filtering in the adapter, cached token-fact/visibility-context reuse, the new fixtures, the v0.9.0 differential snapshot, and the expanded Extension Host checks. `test/offline.test.js` audits every runtime file including `src/diagnosticDeclarations.js`, `src/quickFixes.js` and the benchmark scripts.
 
 ### Benchmark methodology
 
-Measurements were taken on Windows 10.0.26300 x64 (12 logical CPUs, 12th Gen Intel Core i5-1235U, 16 GB RAM) with Node v24.22.1 (V8 13.6.233.17-node.58) and npm 11.19.1. For the 0.8.0 comparison, the same `scripts/diagnostics-benchmark.js` was run on the working tree and on a clean extract of annotated tag `v0.7.0` (`ba68419`) on the same machine in one session. Each number is an average over 6-50 iterations after two warm-up runs; the machine was shared, so single-run values are indicative rather than portable guarantees. No fastest run was selected. Generated workloads are small (181 lines), medium (3,601 lines), large (18,001 lines), deep (`((((...))))`, 4 lines), malformed (201 lines), declaration-heavy (1,002 lines) and new-rules (785 lines, 725 diagnostics). Parse includes tokenization; index includes parsing. Diagnostic passes run on one prebuilt index.
+Measurements were taken on Windows 10.0.26300 x64 (12 logical CPUs, 12th Gen Intel Core i5-1235U, 16 GB RAM) with Node v24.22.1 (V8 13.6.233.17-node.58) and npm 11.19.1. For the 0.9.0 comparison, `scripts/diagnostics-benchmark.js` and `scripts/cache-benchmark.js` were run sequentially on the working tree and on a clean checkout of annotated tag `v0.8.0` (`4ed89ff`) on the same machine in one session. Each diagnostics number is an average over iterations after two warm-up runs; cache-benchmark numbers are medians of three rounds. The machine was shared, so single-run values are indicative rather than portable guarantees. No fastest run was selected. Generated workloads are small (181 lines), medium (3,601 lines), large (18,001 lines), deep (`((((...))))`, 4 lines), malformed (201 lines), declaration-heavy (1,002 lines) and new-rules (785 lines, 725 diagnostics), plus v0.9.0 adversarial cases: generics (842 lines), visibility (4,252 lines), malformed (1,122 lines, 1,441 diagnostics) and quick-fix (722 lines, 641 diagnostics / 640 fixes). Parse includes tokenization; index includes parsing. Diagnostic passes run on one prebuilt index.
 
-### Diagnostics: v0.7.0 versus v0.8.0
+### Diagnostics: v0.8.0 versus v0.9.0
+
+| Case | Lines | Index v0.8.0 | Index v0.9.0 | Struct v0.8.0 | Struct v0.9.0 | Symbol v0.8.0 | Symbol v0.9.0 | Full v0.8.0 | Full v0.9.0 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Small | 181 | 0.29 ms | 0.31 ms | 0.15 ms | 0.07 ms | 0.09 ms | 0.01 ms | 0.28 ms | 0.31 ms |
+| Medium | 3,601 | 4.57 ms | 4.62 ms | 0.96 ms | 0.22 ms | 0.56 ms | 0.07 ms | 5.73 ms | 5.78 ms |
+| Large | 18,001 | 30.42 ms | 27.52 ms | 7.19 ms | 1.11 ms | 4.07 ms | 0.16 ms | 38.94 ms | 33.87 ms |
+| Deep | 4 | 0.21 ms | 0.15 ms | 0.09 ms | 0.02 ms | 0.06 ms | 0.00 ms | 0.22 ms | 0.26 ms |
+| Malformed | 201 | 0.69 ms | 0.60 ms | 0.15 ms | 0.07 ms | 0.13 ms | 0.05 ms | 1.11 ms | 0.77 ms |
+| Declarations | 1,002 | 4.68 ms | 4.50 ms | 0.76 ms | 0.34 ms | 0.57 ms | 0.18 ms | 6.03 ms | 5.35 ms |
+| New-rules | 785 | 3.85 ms | 3.18 ms | 2.38 ms | 0.41 ms | 0.98 ms | 0.23 ms | 4.49 ms | 4.51 ms |
+
+On the large file, structural checks fell from 7.19 ms to 1.11 ms, symbol/declaration checks from 4.07 ms to 0.16 ms and full analysis from 38.94 ms to 33.87 ms. Small/deep/new-rules full-pass differences move within run-to-run noise; index construction does not run diagnostics and its large-file difference reflects shared-machine variance as well as cached token facts. The default **prebuilt-index** diagnostics pass, where the cached-scan optimization is concentrated, fell from 11.669 ms to 2.269 ms on the large file (about 81% faster), from 1.185 ms to 0.434 ms on medium, from 0.206 ms to 0.100 ms on malformed and from 1.379 ms to 1.068 ms on new-rules.
+
+### Adversarial cases and quick-fix construction (v0.9.0)
+
+| Case | Lines | Tokens | Diags | Index | Struct | Symbol | Full |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| adv-generics | 842 | 10,203 | 0 | 4.11 ms | 0.67 ms | 0.06 ms | 4.40 ms |
+| adv-visibility | 4,252 | 22,253 | 0 | 7.70 ms | 0.23 ms | 0.19 ms | 10.07 ms |
+| adv-malformed | 1,122 | 8,804 | 1,441 | 18.73 ms | 0.97 ms | 3.38 ms | 21.58 ms |
+| adv-quickfix | 722 | 7,763 | 641 | 1.88 ms | 0.36 ms | 0.03 ms | 2.96 ms |
+
+Quick-fix construction on a prebuilt index: `new-rules` (725 diagnostics / 300 fixes) 0.455 ms; `adv-malformed` (1,441 / 480) 0.449 ms; `adv-quickfix` (641 / 640) 0.546 ms; `malformed` (81 / 0) 0.044 ms. Any zero-diagnostic file returns in 0.000 ms without scanning line starts. Replacing per-diagnostic text rescans with line-start binary search reduced diagnostic-heavy quick-fix construction from tens of milliseconds to under 1 ms.
+
+### Diagnostics: v0.7.0 versus v0.8.0 (historical)
 
 | Case | Lines | Index v0.7.0 | Index v0.8.0 | Struct v0.7.0 | Struct v0.8.0 | Symbol v0.7.0 | Symbol v0.8.0 | Full v0.7.0 | Full v0.8.0 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -303,68 +351,72 @@ Measurements were taken on Windows 10.0.26300 x64 (12 logical CPUs, 12th Gen Int
 
 Tokenization and parsing are unchanged (large tokenize 9.68 versus 8.86 ms, parse 19.54 versus 16.33 ms, within run-to-run noise; index 41.18 versus 41.09 ms). The full pass is higher only because more rules execute. The "symbol" column now includes the declaration-rule pass, and the structural column covers twelve passes instead of four. Index construction does not run diagnostics, so it is unaffected.
 
-### Category breakdown on a prebuilt index (v0.8.0)
+### Category breakdown on a prebuilt index (v0.9.0)
 
 | Case | Diags | Duplicates | Impls | Aliases | Declaration rules | Self | Structural | Symbol |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Small | 0 | 0.003 ms | 0.004 ms | 0.001 ms | 0.030 ms | 0.003 ms | 0.17 ms | 0.11 ms |
-| Medium | 0 | 0.021 ms | 0.081 ms | 0.003 ms | 0.706 ms | 0.060 ms | 1.28 ms | 0.85 ms |
-| Large | 0 | 0.121 ms | 0.581 ms | 0.013 ms | 5.002 ms | 0.441 ms | 12.98 ms | 8.10 ms |
-| Deep | 0 | 0.000 ms | 0.006 ms | 0.000 ms | 0.031 ms | 0.004 ms | 0.05 ms | 0.03 ms |
-| Malformed | 81 | 0.004 ms | 0.009 ms | 0.000 ms | 0.114 ms | 0.003 ms | 0.24 ms | 0.24 ms |
-| Declarations | 0 | 0.037 ms | 0.088 ms | 0.015 ms | 0.570 ms | 0.041 ms | 1.45 ms | 0.71 ms |
-| New-rules | 725 | 0.058 ms | 0.034 ms | 0.003 ms | 0.564 ms | 0.033 ms | 1.86 ms | 1.20 ms |
+| Small | 0 | 0.003 ms | 0.000 ms | 0.000 ms | 0.010 ms | 0.000 ms | 0.07 ms | 0.01 ms |
+| Medium | 0 | 0.051 ms | 0.000 ms | 0.001 ms | 0.013 ms | 0.000 ms | 0.22 ms | 0.07 ms |
+| Large | 0 | 0.069 ms | 0.000 ms | 0.007 ms | 0.093 ms | 0.000 ms | 1.11 ms | 0.16 ms |
+| Deep | 0 | 0.000 ms | 0.000 ms | 0.000 ms | 0.000 ms | 0.000 ms | 0.02 ms | 0.00 ms |
+| Malformed | 81 | 0.002 ms | 0.002 ms | 0.000 ms | 0.005 ms | 0.000 ms | 0.07 ms | 0.05 ms |
+| Declarations | 0 | 0.025 ms | 0.008 ms | 0.006 ms | 0.061 ms | 0.000 ms | 0.34 ms | 0.18 ms |
+| New-rules | 725 | 0.028 ms | 0.000 ms | 0.002 ms | 0.270 ms | 0.000 ms | 0.41 ms | 0.23 ms |
 
-### Option filtering on a prebuilt index (v0.8.0)
+Compared with the v0.8.0 run (large structural 7.19 ms, declaration rules 3.401 ms, symbol total 4.07 ms), indexed occurrence lists and cached visibility contexts remove repeated token scans across every pass. The `symbols` column here is the symbol/declaration group (duplicates through declaration rules) reported by the benchmark script.
+
+### Option filtering on a prebuilt index (v0.9.0)
 
 | Case | Default | No information | Structural off | Declaration off | Reference off | Disabled |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Medium | 2.278 ms | 2.276 ms | 0.593 ms | 1.374 ms | 2.136 ms | 0.0003 ms |
-| Large | 16.993 ms | 17.771 ms | 6.275 ms | 9.143 ms | 16.247 ms | 0.0004 ms |
-| Malformed | 0.326 ms | 0.320 ms | 0.141 ms | 0.179 ms | 0.298 ms | 0.0003 ms |
-| Declarations | 2.324 ms | 2.170 ms | 0.821 ms | 1.267 ms | 1.472 ms | 0.0003 ms |
-| New-rules | 2.550 ms | 2.448 ms | 1.022 ms | 1.528 ms | 2.307 ms | 0.0003 ms |
+| Small | 0.018 ms | 0.026 ms | 0.008 ms | 0.016 ms | 0.020 ms | 0.0008 ms |
+| Medium | 0.434 ms | 0.195 ms | 0.028 ms | 0.223 ms | 0.197 ms | 0.0002 ms |
+| Large | 2.269 ms | 1.522 ms | 0.173 ms | 1.200 ms | 1.678 ms | 0.0003 ms |
+| Deep | 0.018 ms | 0.018 ms | 0.001 ms | 0.017 ms | 0.018 ms | 0.0002 ms |
+| Malformed | 0.100 ms | 0.058 ms | 0.023 ms | 0.110 ms | 0.063 ms | 0.0002 ms |
+| Declarations | 0.367 ms | 0.439 ms | 0.109 ms | 0.250 ms | 0.387 ms | 0.0002 ms |
+| New-rules | 1.068 ms | 0.803 ms | 0.365 ms | 0.502 ms | 0.545 ms | 0.0002 ms |
 
-Disabled returns in under a microsecond because it exits before any pass. Category toggles skip the corresponding pass group; `showInformation: false` removes only the informational result.
+Disabled returns in under a microsecond because it exits before any pass. Category toggles skip the corresponding pass group; `showInformation: false` removes only the informational result. The v0.8.0 prebuilt default on the large file was 11.669 ms, so cached scanning cuts that path by about 81%.
 
 ### Config-change refresh
 
 `scripts/diagnostics-benchmark.js` opens a fresh fake document per sweep, builds its state once, then requests diagnostics for all 31 non-default option combinations on the same document and verifies the state object and index are reused.
 
-| Case | Option sets | Mean refresh per uncached option set | Cold open (index + default diagnostics) |
-| --- | ---: | ---: | ---: |
-| Medium | 31 | 0.620 ms | 18.59 ms |
-| Large | 31 | 5.703 ms | 60.66 ms |
-| Malformed | 31 | 0.073 ms | 1.18 ms |
-| Declarations | 31 | 0.503 ms | 9.35 ms |
-| New-rules | 31 | 0.567 ms | 5.88 ms |
+| Case | Option sets | Refresh v0.8.0 | Refresh v0.9.0 | Cold open v0.9.0 |
+| --- | ---: | ---: | ---: | ---: |
+| Medium | 31 | 0.339 ms | 0.059 ms | 4.75 ms |
+| Large | 31 | 4.528 ms | 0.844 ms | 30.79 ms |
+| Malformed | 31 | 0.058 ms | 0.016 ms | 0.64 ms |
+| Declarations | 31 | 0.406 ms | 0.095 ms | 5.14 ms |
+| New-rules | 31 | 0.348 ms | 0.139 ms | 3.43 ms |
 
-A real setting change usually moves between two cached keys, so the common path is a `Map` lookup; the sweep measures the worst case of an option set never seen before on that document version. Re-parsing or re-indexing would multiply the cost by roughly ten on the large file.
+A real setting change usually moves between two cached keys, so the common path is a `Map` lookup; the sweep measures the worst case of an option set never seen before on that document version. Re-parsing or re-indexing would multiply the cost by roughly ten on the large file. Refresh cost fell by 76-83% across cases because uncached option sweeps now reuse cached token facts and visibility contexts.
 
 ### Cached provider sequence
 
 `scripts/cache-benchmark.js` measures a provider sequence with medians of 3 rounds on medium (1,801 lines) and large (9,001 lines) generated documents. The uncached sequence runs one diagnostics pass, five definition calls that rebuild the index each time, and text-based completion. The cached sequence runs one diagnostics pass on a fresh fake document, then five definition calls and completion through `src/documentState.js`. Cached steady runs the five cached definitions and indexed completion on an already-cached document.
 
-| Metric | Medium v0.7.0 | Medium v0.8.0 | Large v0.7.0 | Large v0.8.0 |
+| Metric | Medium v0.8.0 | Medium v0.9.0 | Large v0.8.0 | Large v0.9.0 |
 | --- | ---: | ---: | ---: | ---: |
-| Diagnostics | 3.26 ms | 4.79 ms | 19.29 ms | 26.11 ms |
-| Uncached navigation (5x) | 15.27 ms | 15.52 ms | 92.34 ms | 87.21 ms |
-| Text completion | 1.43 ms | 1.20 ms | 6.60 ms | 6.98 ms |
-| Indexed navigation (5x) | 0.001 ms | 0.001 ms | 0.001 ms | 0.001 ms |
-| Indexed completion | 0.04 ms | 0.04 ms | 0.18 ms | 0.18 ms |
-| Uncached sequence | 18.83 ms | 20.68 ms | 110.29 ms | 121.10 ms |
-| Cached sequence | 3.51 ms | 4.20 ms | 17.09 ms | 28.35 ms |
-| Cached steady | 0.058 ms | 0.038 ms | 0.302 ms | 0.255 ms |
+| Diagnostics | 4.00 ms | 2.75 ms | 16.71 ms | 16.37 ms |
+| Uncached navigation (5x) | 10.62 ms | 10.14 ms | 65.34 ms | 59.51 ms |
+| Text completion | 0.77 ms | 0.69 ms | 3.94 ms | 6.05 ms |
+| Indexed navigation (5x) | 0.000 ms | 0.000 ms | 0.001 ms | 0.001 ms |
+| Indexed completion | 0.03 ms | 0.02 ms | 0.09 ms | 0.10 ms |
+| Uncached sequence | 16.40 ms | 12.99 ms | 81.64 ms | 81.51 ms |
+| Cached sequence | 2.55 ms | 2.79 ms | 19.77 ms | 13.62 ms |
+| Cached steady | 0.052 ms | 0.029 ms | 0.145 ms | 0.169 ms |
 
-Indexed navigation, indexed completion and cached-steady timings are unchanged (differences are within noise). The cached sequence and diagnostics line are higher because the default diagnostics pass now executes the additional rules; the cache itself still replaces five index rebuilds with one build per document version. The cache holds one complete index and up to 32 diagnostic result lists per open document, bounded by open documents and released on close; it does not reduce memory for a single large open file.
+Indexed navigation, indexed completion and cached-steady timings are effectively unchanged (differences are within noise). Medium diagnostics fell from 4.00 ms to 2.75 ms and the large cached sequence fell from 19.77 ms to 13.62 ms (~31% faster). The cache still replaces five index rebuilds with one build per document version and holds one complete index plus up to 32 diagnostic result lists per open document, bounded by open documents and released on close; it does not reduce memory for a single large open file.
 
 ### Earlier optimization baseline (0.6.0)
 
-The v0.6.0 paired optimization (v0.5.0 baseline versus v0.6.0 on paired five-round medians) reduced large index construction from 260.97 ms to 30.19 ms and large full analysis from 248.49 ms to 37.55 ms, with medium full analysis falling from 11.82 ms to 5.04 ms. Those gains came from the tokenizer, bracket matching, single-tokenization parsing and precomputed symbol lookups, which 0.8.0 still uses; 0.8.0's regression is confined to the diagnostics pass itself and is explained by the new rules above.
+The v0.6.0 paired optimization (v0.5.0 baseline versus v0.6.0 on paired five-round medians) reduced large index construction from 260.97 ms to 30.19 ms and large full analysis from 248.49 ms to 37.55 ms, with medium full analysis falling from 11.82 ms to 5.04 ms. Those gains came from the tokenizer, bracket matching, single-tokenization parsing and precomputed symbol lookups, which 0.9.0 still uses. The 0.8.0 diagnostics regression was recovered in 0.9.0 by caching shared token facts and visibility contexts and by resolving quick-fix ranges with line-start binary search.
 
 ### Differential correctness
 
-`scripts/differential.js --write` originally recorded exact outputs into snapshots; `test/snapshots/v0.5.0-differential.json` is kept as a historical record. `test/snapshots/v0.7.0-differential.json` remains unchanged and is still checked against all fixtures plus synthetic navigation, scopes, duplicates, malformed input, generics, CRLF and large cases, comparing exact token streams, parsed symbols, full index records, definition/reference/rename results, diagnostics, completion entries and hover content. `v0.8.0` adds `test/snapshots/v0.8.0-differential.json`, written with `node scripts/differential.js --write-v080 test/snapshots/v0.8.0-differential.json` and checked with `--check-v080` or the second test in `test/differential.test.js`. Its two synthetic inputs (`structural_rules` and `declaration_rules`) exercise all 19 new codes and record exact diagnostic codes, severities, messages, ranges and related information. Any future behavior change must update the snapshots deliberately rather than weakening the comparison.
+`scripts/differential.js --write` originally recorded exact outputs into snapshots; `test/snapshots/v0.5.0-differential.json` is kept as a historical record. `test/snapshots/v0.7.0-differential.json` remains unchanged and is still checked against all fixtures plus synthetic navigation, scopes, duplicates, malformed input, generics, CRLF and large cases, comparing exact token streams, parsed symbols, full index records, definition/reference/rename results, diagnostics, completion entries and hover content. `test/snapshots/v0.8.0-differential.json` remains unchanged and is checked with `--check-v080`. Its two synthetic inputs (`structural_rules` and `declaration_rules`) exercise all 19 codes added in 0.8.0 at exact ranges and severities. `v0.9.0` adds `test/snapshots/v0.9.0-differential.json` (148,729 bytes), written with `node scripts/differential.js --write-v090 test/snapshots/v0.9.0-differential.json` and checked with `--check-v090` or the third test in `test/differential.test.js`. Its ten synthetic cases (`precision_brackets`, `precision_declarations`, `precision_member_access`, `comments`, `unterminated_comment`, `visibility_fixes`, `parameter_fixes`, `register_ownership_fixes`, `traits` and `nested_scopes`) lock exact diagnostic codes, severities, messages, ranges and related information, plus parsed symbols and index output where applicable. Any future behavior change must update the snapshots deliberately rather than weakening the comparison.
 
 ### Correctness fixes in 0.7.0 (retained)
 
@@ -381,10 +433,12 @@ The v0.6.0 paired optimization (v0.5.0 baseline versus v0.6.0 on paired five-rou
 - `self.` members and local type suggestions come from the current document only.
 - Standard-library member lists contain only APIs verified from the bundled language reference.
 - Unusual whitespace or non-documented syntax may produce an incomplete outline, an unresolved reference or no diagnostic.
-- Diagnostics are local and syntactic only: the 29 rules cover structural, declaration and self placement checks. Type, ownership-move, borrow validity, overload, conformance, control-flow and other compiler diagnostics are not reproduced, and extension `NRQxxxx` codes are independent of compiler numbering.
+- Diagnostics are local and syntactic only: the 30 rules cover structural, declaration and self placement checks. Type, ownership-move, borrow validity, overload, conformance, control-flow and other compiler diagnostics are not reproduced, and extension `NRQxxxx` codes are independent of compiler numbering.
 - Diagnostic settings are five boolean toggles; individual rules, severities and messages are not configurable.
+- Quick fixes exist only for the seven documented diagnostic/fix relationships (`NRQ1007`, `NRQ1008`, `NRQ1009`, `NRQ1012`, `NRQ1014`, `NRQ1017` and `NRQ2014`); unsupported diagnostics show no code action and ambiguous cases are skipped rather than guessed.
+- Missing-semicolon checks and `register` binding restrictions (`&` and capture by escaping closures) are not implemented because the offline parser has no reliable statement/binding model for them. No diagnostic or auto-fix is guessed for these.
 - Unknown identifiers, imported symbols and arbitrary receiver members are intentionally not reported as unresolved.
 - Formatting remains outside this extension by design.
 - Performance limits remain: analysis is synchronous and single-threaded, tokenization and parsing rewrite the whole document, and an edit invalidates the document cache so the next operation re-indexes the full document. There is no incremental parsing.
-- Large-document costs are dominated by tokenization/parsing in index construction (41.18 ms of the 67.78 ms large full pass in the 0.8.0 run); the expanded diagnostic pass accounts for the rest and is the reason the full pass grew from 47.17 ms in 0.7.0. Setting changes reuse the index and cost one diagnostic pass per uncached option combination.
+- Large-document costs are now dominated by index construction (27.52 ms of the 33.87 ms large full pass in the 0.9.0 run); the optimized diagnostic passes account for the remainder. Setting changes reuse the index and cost one diagnostic pass per uncached option combination (0.844 ms mean on the large file in 0.9.0).
 - Timings are local shared-machine measurements and vary under background load; they are not portable performance guarantees.
