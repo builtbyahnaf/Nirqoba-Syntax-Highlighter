@@ -458,6 +458,245 @@ function diagnoseVisibilityModifiers(index) {
   return diagnostics;
 }
 
+function diagnoseGenericParameters(index) {
+  const diagnostics = [];
+
+  for (const record of index.records) {
+    if (!GENERIC_DECLARATION_KINDS.has(record.kind)) {
+      continue;
+    }
+    const list = genericListForRecord(index, record);
+    if (!list || !list.closed) {
+      continue;
+    }
+
+    const segments = splitTopLevelSegments(index, list.openIndex + 1, list.closeIndex);
+    const names = [];
+    let malformed = false;
+
+    for (const segment of segments) {
+      if (segment.start === segment.end) {
+        malformed = true;
+        break;
+      }
+      const first = index.codeTokens[segment.start];
+      const length = segment.end - segment.start;
+      if (length === 1 && first.type === 'identifier') {
+        names.push(first);
+        continue;
+      }
+      const second = index.codeTokens[segment.start + 1];
+      const third = index.codeTokens[segment.start + 2];
+      if (
+        first.value === 'const' &&
+        length >= 4 &&
+        second &&
+        second.type === 'identifier' &&
+        third &&
+        third.value === ':'
+      ) {
+        names.push(second);
+        continue;
+      }
+      malformed = true;
+      break;
+    }
+
+    const openToken = index.codeTokens[list.openIndex];
+    const closeToken = index.codeTokens[list.closeIndex];
+    if (malformed) {
+      const range = {
+        start: { line: openToken.line, character: openToken.column },
+        end: { line: closeToken.endLine, character: closeToken.endColumn }
+      };
+      diagnostics.push(
+        makeDiagnostic(
+          'NRQ1010',
+          range,
+          `Malformed generic parameter list in ${genericTargetLabel(record)}. Expected parameter names or 'const Name: Type'.`
+        )
+      );
+      continue;
+    }
+
+    const firstByName = new Map();
+    const reported = new Set();
+    for (const nameToken of names) {
+      const prior = firstByName.get(nameToken.value);
+      if (!prior) {
+        firstByName.set(nameToken.value, nameToken);
+        continue;
+      }
+      if (reported.has(nameToken.value)) {
+        continue;
+      }
+      reported.add(nameToken.value);
+      diagnostics.push(
+        makeDiagnostic(
+          'NRQ1011',
+          rangeOfToken(nameToken),
+          `Duplicate generic parameter '${nameToken.value}' in ${genericTargetLabel(record)}.`,
+          [
+            related(
+              `First generic parameter '${nameToken.value}' is here.`,
+              rangeOfToken(prior)
+            )
+          ]
+        )
+      );
+    }
+  }
+
+  return diagnostics;
+}
+
+function signatureAfterGenerics(index, record, nameIndex) {
+  let cursor = nameIndex + 1;
+  const next = index.codeTokens[cursor];
+  if (!next) {
+    return { kind: 'incomplete' };
+  }
+  if (next.value === '<') {
+    const list = scanAngleList(index, cursor);
+    if (!list.closed) {
+      return { kind: 'incomplete' };
+    }
+    cursor = list.closeIndex + 1;
+  }
+  return { kind: 'scan', cursor };
+}
+
+function diagnoseFunctionSignatures(index) {
+  const diagnostics = [];
+
+  for (const record of index.records) {
+    if (record.kind !== 'function' && record.kind !== 'method') {
+      continue;
+    }
+    const nameIndex = index.tokenIndexByStart.get(record.selection.startOffset);
+    if (nameIndex === undefined) {
+      continue;
+    }
+
+    const after = signatureAfterGenerics(index, record, nameIndex);
+    if (after.kind !== 'scan') {
+      continue;
+    }
+
+    let cursor = after.cursor;
+    let paramsOpen;
+    let missing = false;
+    while (cursor < index.codeTokens.length) {
+      const token = index.codeTokens[cursor];
+      if (token.value === '(') {
+        paramsOpen = cursor;
+        break;
+      }
+      if (token.value === '{' || token.value === ';' || token.value === '}') {
+        missing = true;
+        break;
+      }
+      if (cursor > after.cursor && token.type === 'keyword' && DECLARATION_STOPS.has(token.value)) {
+        break;
+      }
+      cursor += 1;
+    }
+
+    if (missing) {
+      diagnostics.push(
+        makeDiagnostic(
+          'NRQ1012',
+          record.selection.range,
+          `Function '${record.name}' is missing a parameter list.`
+        )
+      );
+      continue;
+    }
+    if (paramsOpen === undefined) {
+      continue;
+    }
+    const paramsClose = index.bracketMatches.get(paramsOpen);
+    if (paramsClose === undefined) {
+      continue;
+    }
+    if (paramsClose === paramsOpen + 1) {
+      continue;
+    }
+
+    const segments = splitTopLevelSegments(index, paramsOpen + 1, paramsClose);
+    const reportedCommas = new Set();
+    const reportComma = (commaIndex) => {
+      if (reportedCommas.has(commaIndex)) {
+        return;
+      }
+      reportedCommas.add(commaIndex);
+      diagnostics.push(
+        makeDiagnostic(
+          'NRQ1012',
+          rangeOfToken(index.codeTokens[commaIndex]),
+          `Malformed parameter list in '${record.name}': unexpected ','.`
+        )
+      );
+    };
+
+    const firstByName = new Map();
+    const reportedNames = new Set();
+    for (let segmentIndex = 0; segmentIndex < segments.length; segmentIndex += 1) {
+      const segment = segments[segmentIndex];
+      if (segment.start === segment.end) {
+        if (segment.commaIndex !== undefined) {
+          reportComma(segment.commaIndex);
+        } else if (
+          segmentIndex > 0 &&
+          segments[segmentIndex - 1].commaIndex !== undefined
+        ) {
+          reportComma(segments[segmentIndex - 1].commaIndex);
+        }
+        continue;
+      }
+
+      let variadic = false;
+      for (let scan = segment.start; scan < segment.end; scan += 1) {
+        if (index.codeTokens[scan].value === '...') {
+          variadic = true;
+          break;
+        }
+      }
+      if (variadic) {
+        continue;
+      }
+      const last = index.codeTokens[segment.end - 1];
+      if (last.type !== 'identifier') {
+        continue;
+      }
+      const prior = firstByName.get(last.value);
+      if (!prior) {
+        firstByName.set(last.value, last);
+        continue;
+      }
+      if (reportedNames.has(last.value)) {
+        continue;
+      }
+      reportedNames.add(last.value);
+      diagnostics.push(
+        makeDiagnostic(
+          'NRQ1013',
+          rangeOfToken(last),
+          `Duplicate parameter '${last.value}' in '${record.name}'.`,
+          [
+            related(
+              `First parameter '${last.value}' is here.`,
+              rangeOfToken(prior)
+            )
+          ]
+        )
+      );
+    }
+  }
+
+  return diagnostics;
+}
+
 function diagnoseStructural(index) {
   return [
     ...diagnoseDelimiters(index),
@@ -465,7 +704,9 @@ function diagnoseStructural(index) {
     ...diagnoseDeclarations(index),
     ...diagnoseGenerics(index),
     ...diagnoseReservedTraits(index),
-    ...diagnoseVisibilityModifiers(index)
+    ...diagnoseVisibilityModifiers(index),
+    ...diagnoseGenericParameters(index),
+    ...diagnoseFunctionSignatures(index)
   ];
 }
 
@@ -476,5 +717,7 @@ module.exports = {
   diagnoseDeclarations,
   diagnoseGenerics,
   diagnoseReservedTraits,
-  diagnoseVisibilityModifiers
+  diagnoseVisibilityModifiers,
+  diagnoseGenericParameters,
+  diagnoseFunctionSignatures
 };
