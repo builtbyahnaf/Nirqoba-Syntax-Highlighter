@@ -82,7 +82,7 @@ test('semantic token legend is stable, unique and canonical', () => {
 test('showcase document distinguishes declarations, references and builtins', () => {
   const index = buildSymbolIndex(showcase);
   const tokens = computeSemanticTokens(index);
-  assert.equal(tokens.length, 45);
+  assert.equal(tokens.length, 46);
 
   assert.deepEqual(
     { type: tokenAt(showcase, tokens, 'editor_showcase').tokenType, modifiers: tokenAt(showcase, tokens, 'editor_showcase').tokenModifiers },
@@ -152,7 +152,8 @@ test('showcase document distinguishes declarations, references and builtins', ()
   assert.equal(currentDecl.tokenType, 'method');
   assert.deepEqual(currentDecl.tokenModifiers, ['declaration']);
   const currentUse = tokens.find((token) => token.line === 35 && token.character === 16);
-  assert.equal(currentUse, undefined);
+  assert.equal(currentUse.tokenType, 'method');
+  assert.deepEqual(currentUse.tokenModifiers, []);
 });
 
 test('semantic tokens never claim grammar keywords or modifiers', () => {

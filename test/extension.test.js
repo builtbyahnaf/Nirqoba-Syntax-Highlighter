@@ -1426,7 +1426,7 @@ test('semantic tokens provider encodes cached analysis and respects the enable s
   const tokens = provider.provideDocumentSemanticTokens(document);
   assert.ok(tokens instanceof SemanticTokens);
   assert.ok(tokens.data instanceof Uint32Array);
-  assert.equal(tokens.data.length, 45 * 5);
+  assert.equal(tokens.data.length, 46 * 5);
   assert.equal(hasCachedDocument(document), true);
 
   configurationValues['semanticHighlighting.enabled'] = false;
@@ -1472,7 +1472,7 @@ test('semantic token changes fire for Nirqoba edits and drop stale results after
     assert.equal(emitter.fireCount, before + 1);
 
     const fullTokens = provider.provideDocumentSemanticTokens(document);
-    assert.equal(fullTokens.data.length, 45 * 5);
+    assert.equal(fullTokens.data.length, 46 * 5);
 
     const tiny = 'module tiny;\n';
     document.replaceText(tiny);
