@@ -2,6 +2,8 @@
 
 const { parseDocument } = require('./parser');
 const { KEYWORDS, findDocumentation } = require('./languageData');
+const { resolveLocalName, resolveGenericName } = require('./structure');
+const typeResolver = require('./typeResolver');
 
 const TYPE_KINDS = new Set(['struct', 'class', 'interface', 'enum', 'type']);
 const MEMBER_KINDS = new Set(['field', 'method', 'variant']);
@@ -206,6 +208,7 @@ function buildSymbolIndex(text, options = {}) {
   const index = {
     text,
     documentId,
+    inferMemberReferences: options.inferMemberReferences !== false,
     tokens: parsed.tokens,
     codeTokens: parsed.codeTokens,
     symbols: parsed.symbols,
@@ -651,13 +654,8 @@ function selfMember(index, container, name) {
   return undefined;
 }
 
-function resolveQualified(index, tokens, tokenIndex, token) {
-  const dot = tokens[tokenIndex - 1];
+function resolveQualifiedLegacy(index, tokens, tokenIndex, token) {
   const receiver = tokens[tokenIndex - 2];
-  if (!dot || !receiver || (dot.value !== '.' && dot.value !== '::')) {
-    return;
-  }
-
   const memberName = token.value;
   if (receiver.value === 'self') {
     const member = selfMember(index, selfContainer(index, token.start), memberName);
@@ -679,6 +677,84 @@ function resolveQualified(index, tokens, tokenIndex, token) {
   const members = receiverRecord.kind === 'module'
     ? moduleMembers(index, memberName)
     : directMembers(index, receiverRecord, memberName);
+  if (members.length === 1) {
+    addReference(index, members[0], token);
+  }
+}
+
+function resolveInferredMember(index, tokens, tokenIndex, token, memberName) {
+  const receiver = tokens[tokenIndex - 2];
+  if (receiver.value === 'self') {
+    const resolution = typeResolver.resolveSelf(index, token.start);
+    const member = typeResolver.resolveMember(index, resolution, memberName);
+    if (member) {
+      addReference(index, member.record, token);
+    }
+    return true;
+  }
+
+  const beforeReceiver = tokens[tokenIndex - 3];
+  if (beforeReceiver && (beforeReceiver.value === '.' || beforeReceiver.value === '::')) {
+    const resolution = typeResolver.resolveReceiverAt(index, tokenIndex - 2, token.start);
+    if (!resolution) {
+      return true;
+    }
+    const member = typeResolver.resolveMember(index, resolution, memberName);
+    if (member) {
+      addReference(index, member.record, token);
+    }
+    return true;
+  }
+
+  if (receiver.type !== 'identifier') {
+    return true;
+  }
+
+  const local = resolveLocalName(index, receiver.value, receiver.start);
+  if (local) {
+    const resolution = typeResolver.resolveLocalType(index, local, token.start);
+    const member = typeResolver.resolveMember(index, resolution, memberName);
+    if (member) {
+      addReference(index, member.record, token);
+    }
+    return true;
+  }
+
+  if (resolveGenericName(index, receiver.value, receiver.start)) {
+    return true;
+  }
+
+  return false;
+}
+
+function resolveQualified(index, tokens, tokenIndex, token) {
+  const dot = tokens[tokenIndex - 1];
+  const receiver = tokens[tokenIndex - 2];
+  if (!dot || !receiver || (dot.value !== '.' && dot.value !== '::')) {
+    return;
+  }
+  if (!index.inferMemberReferences) {
+    resolveQualifiedLegacy(index, tokens, tokenIndex, token);
+    return;
+  }
+  if (resolveInferredMember(index, tokens, tokenIndex, token, token.value)) {
+    return;
+  }
+
+  if (receiver.type !== 'identifier') {
+    return;
+  }
+
+  const receiverRecord = resolveSimple(index, receiver.value, receiver.start, RECEIVER_KINDS, { ignoreBindings: true });
+  if (!receiverRecord) {
+    return;
+  }
+
+  addReference(index, receiverRecord, receiver);
+
+  const members = receiverRecord.kind === 'module'
+    ? moduleMembers(index, token.value)
+    : directMembers(index, receiverRecord, token.value);
   if (members.length === 1) {
     addReference(index, members[0], token);
   }

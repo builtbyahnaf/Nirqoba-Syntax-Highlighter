@@ -496,7 +496,7 @@ function serializeInput(name, text) {
   const documentId = `file:///differential/${name.replace(/[^A-Za-z0-9_.-]/g, '_')}.nrqba`;
   const tokens = tokenize(text);
   const parsed = parseDocument(text);
-  const index = buildSymbolIndex(text, { documentId });
+  const index = buildSymbolIndex(text, { documentId, inferMemberReferences: false });
   return {
     bytes: text.length,
     lines: text.split('\n').length,

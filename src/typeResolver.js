@@ -925,13 +925,14 @@ function resolveReceiverAt(index, tokenIndex, referenceOffset) {
     return undefined;
   }
   const previous = tokens[tokenIndex - 1];
-  if (
-    previous &&
-    (previous.value === '.' || previous.value === '::') &&
-    tokenIndex >= 2 &&
-    tokens[tokenIndex - 2].type === 'identifier'
-  ) {
-    const base = resolveReceiverAt(index, tokenIndex - 2, referenceOffset);
+  if (previous && (previous.value === '.' || previous.value === '::') && tokenIndex >= 2) {
+    const baseToken = tokens[tokenIndex - 2];
+    let base;
+    if (baseToken.value === 'self') {
+      base = resolveSelf(index, referenceOffset === undefined ? token.start : referenceOffset);
+    } else if (baseToken.type === 'identifier') {
+      base = resolveReceiverAt(index, tokenIndex - 2, referenceOffset);
+    }
     if (!base || base.kind === 'type') {
       return undefined;
     }

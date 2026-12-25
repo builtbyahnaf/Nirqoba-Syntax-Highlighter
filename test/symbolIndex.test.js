@@ -234,20 +234,37 @@ test('duplicate declarations are ambiguous and return no navigation', () => {
   assert.throws(() => rename(text, 'dup', 'other', 0, index), /ambiguous/i);
 });
 
-test('unknown receivers and unresolved identifiers are not guessed', () => {
-  const text = [
-    'module conservative;',
+test('explicit local receivers resolve while unknown and untyped receivers are not guessed', () => {
+  const explicit = [
+    'module explicit_local;',
     'struct Point { public int x; }',
     'int function main() {',
     '    let Point p = Point { x: 1 };',
     '    return p.x;',
     '}'
   ].join('\n');
-  const index = indexOf(text);
+  const explicitIndex = indexOf(explicit);
+  assert.equal(definition(explicit, 'x', 2, explicitIndex).record.kind, 'field');
+  assert.equal(definition(explicit, 'p', 0, explicitIndex), undefined);
+  assert.equal(rename(explicit, 'x', 'horizontal', 0, explicitIndex).ranges.length, 3);
 
-  assert.equal(definition(text, 'x', 2, index), undefined);
-  assert.equal(definition(text, 'p', 0, index), undefined);
-  assert.throws(() => rename(text, 'x', 'horizontal', 0, index), /unsafe/i);
+  const conservative = [
+    'module conservative;',
+    'struct Point { public int x; }',
+    'int function make() { return 1; }',
+    'int function main() {',
+    '    let fromCall = make();',
+    '    let int count = 1;',
+    '    let Point typed = Point { x: 1 };',
+    '    return fromCall.x + count.x + typed.missing;',
+    '}'
+  ].join('\n');
+  const index = indexOf(conservative);
+  assert.equal(definition(conservative, 'x', 1, index).record.kind, 'field');
+  assert.equal(definition(conservative, 'x', 2, index), undefined);
+  assert.equal(definition(conservative, 'x', 3, index), undefined);
+  assert.equal(definition(conservative, 'missing', 0, index), undefined);
+  assert.throws(() => rename(conservative, 'x', 'horizontal', 0, index), /unsafe/i);
 });
 
 test('rename covers declarations and verified references without touching trivia', () => {
@@ -306,9 +323,12 @@ test('rename rejects unresolved calls and members', () => {
 
   const members = [
     'module unsafe_members;',
-    'class Counter { public int function next() { return 1; } }',
+    'class Counter {',
+    '    public static function make() { return Counter { }; }',
+    '    public int function next() { return 1; }',
+    '}',
     'int function main() {',
-    '    let Counter c = Counter { };',
+    '    let c = Counter.make();',
     '    return c.next();',
     '}'
   ].join('\n');
@@ -342,7 +362,8 @@ test('impl methods resolve self fields, self methods and static members', () => 
   assert.equal(definition(text, 'x', 1, index).record.kind, 'field');
   assert.equal(definition(text, 'make', 1, index).record.kind, 'method');
   assert.equal(definition(text, 'Counter', 3, index).record.kind, 'class');
-  assert.equal(definition(text, 'next', 1, index), undefined);
+  assert.equal(definition(text, 'next', 1, index).record.kind, 'method');
+  assert.equal(rename(text, 'next', 'advance', 0, index).ranges.length, 2);
 });
 
 test('nested generic type uses resolve to one local declaration', () => {
