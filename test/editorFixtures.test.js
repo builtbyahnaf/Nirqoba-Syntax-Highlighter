@@ -122,10 +122,9 @@ test('showcase fixture drives signatures, folding and semantic declarations', ()
   assert.equal(help.signatures[0].label, 'int function combine(int left, int right)');
   assert.equal(help.activeParameter, 1);
 
-  assert.equal(
-    getSignatureHelp(index, text.indexOf('item.current(') + 'item.current('.length),
-    undefined
-  );
+  const memberHelp = getSignatureHelp(index, text.indexOf('item.current(') + 'item.current('.length);
+  assert.equal(memberHelp.signatures[0].label, 'public int function current()');
+  assert.deepEqual(memberHelp.signatures[0].parameters, []);
   assert.equal(formatDocument(text), text);
 });
 

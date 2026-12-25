@@ -1724,10 +1724,13 @@ test('signature help provider returns verified signatures and honors boundaries'
 
   const itemLine = 35;
   const itemCharacter = lines[itemLine].indexOf('item.current(') + 'item.current('.length;
-  assert.equal(
-    provider.provideSignatureHelp(document, { line: itemLine, character: itemCharacter }),
-    undefined
-  );
+  const itemHelp = provider.provideSignatureHelp(document, {
+    line: itemLine,
+    character: itemCharacter
+  });
+  assert.ok(itemHelp instanceof SignatureHelp);
+  assert.equal(itemHelp.signatures[0].label, 'public int function current()');
+  assert.deepEqual(itemHelp.signatures[0].parameters, []);
 
   const printText = 'module p;\nint function main() {\n    let int n = print(\n}\n';
   const printLine = printText.split('\n')[2];

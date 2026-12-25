@@ -1,6 +1,6 @@
 'use strict';
 
-const { resolveSimple, selfMemberAt } = require('./symbolIndex');
+const { resolveSimple } = require('./symbolIndex');
 const {
   structureOf,
   callAt,
@@ -11,6 +11,13 @@ const {
   findDocumentation,
   memberEntries
 } = require('./languageData');
+const {
+  resolveLocalType,
+  resolveSelf,
+  resolveReceiverAt,
+  resolveMember,
+  signatureWithSubstitution
+} = require('./typeResolver');
 
 function parseSignatureText(signature) {
   if (!signature) {
@@ -87,6 +94,31 @@ function signatureForRecord(index, record) {
   };
 }
 
+function signatureForResolvedMember(index, member) {
+  if (!member || !member.record || member.record.ambiguous) {
+    return undefined;
+  }
+  if (member.record.kind !== 'method') {
+    return undefined;
+  }
+  const signature = signatureWithSubstitution(index, member.record, member.substitution || new Map());
+  return {
+    label: signature.label,
+    parameters: signature.parameters.map((parameter) => ({
+      label: parameter.label,
+      documentation: undefined
+    })),
+    documentation: undefined
+  };
+}
+
+function resolvedMemberSignature(index, resolution, name) {
+  if (!resolution) {
+    return undefined;
+  }
+  return signatureForResolvedMember(index, resolveMember(index, resolution, name));
+}
+
 function signatureForBuiltinMember(receiver, name) {
   const entries = memberEntries(receiver);
   const entry = entries.find((candidate) => candidate.label === name);
@@ -125,17 +157,22 @@ function resolveCallee(index, call, offset) {
 
   if (call.receiver) {
     const receiver = call.receiver;
+    const receiverTokenIndex = call.calleeIndex - 2;
+    const previous = receiverTokenIndex >= 1 ? index.codeTokens[receiverTokenIndex - 1] : undefined;
+    if (previous && (previous.value === '.' || previous.value === '::')) {
+      return resolvedMemberSignature(index, resolveReceiverAt(index, receiverTokenIndex, offset), name);
+    }
     if (receiver.value === 'self') {
-      const member = selfMemberAt(index, offset, name);
-      return signatureForRecord(index, member);
+      return resolvedMemberSignature(index, resolveSelf(index, offset), name);
     }
     if (receiver.type !== 'identifier') {
       return undefined;
     }
-    const shadowed =
-      resolveLocalName(index, receiver.value, receiver.start) ||
-      resolveGenericName(index, receiver.value, receiver.start);
-    if (shadowed) {
+    const local = resolveLocalName(index, receiver.value, receiver.start);
+    if (local) {
+      return resolvedMemberSignature(index, resolveLocalType(index, local, offset), name);
+    }
+    if (resolveGenericName(index, receiver.value, receiver.start)) {
       return undefined;
     }
     const typeRecord = resolveSimple(index, receiver.value, receiver.start, new Set(['struct', 'class', 'interface', 'enum', 'type']), {

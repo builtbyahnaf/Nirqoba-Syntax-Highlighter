@@ -141,7 +141,12 @@ test('signature help resolves self and type-qualified methods only when unique',
   assert.equal(instance.activeParameter, 1);
 
   const localReceiver = helpAt(userSource, 'let int local = item.current(');
-  assert.equal(localReceiver, undefined);
+  assert.equal(localReceiver.signatures[0].label, 'public int function current(int scale)');
+  assert.deepEqual(localReceiver.signatures[0].parameters, [
+    { label: 'int scale', documentation: undefined }
+  ]);
+  assert.equal(localReceiver.signatures[0].documentation, undefined);
+  assert.equal(localReceiver.activeParameter, 0);
 
   const implSource = [
     'module implsig;',
@@ -168,6 +173,155 @@ test('signature help resolves self and type-qualified methods only when unique',
 
   const selfMissing = helpAt(implSource, 'let int c = self.missing(');
   assert.equal(selfMissing, undefined);
+});
+
+test('signature help resolves typed, inferred and chained local receivers conservatively', () => {
+  const source = [
+    'module localsig;',
+    'import list;',
+    'struct Point {',
+    '    public int x;',
+    '    public int function move(int dx, int dy) { return dx + dy; }',
+    '}',
+    'struct Holder { public Point point; }',
+    'struct Box<T> {',
+    '    public T value;',
+    '    public T function mix(T seed, int count) { return seed; }',
+    '}',
+    'interface Sized { int function size(); }',
+    'impl Sized for Box<int> {',
+    '    public int function size() { return 1; }',
+    '    public int function run() {',
+    '        let int inside = self.mix(',
+    '        return inside;',
+    '    }',
+    '}',
+    'impl<T> Sized for Box<T> { public int function size() { return 2; } }',
+    'int function make() { return 1; }',
+    'int function main(Holder holder) {',
+    '    let Box<int> boxed = Box<int> { value: 1 };',
+    '    let literal = Box<int> { value: 2 };',
+    '    let alias = boxed;',
+    '    let int inferred = literal.mix(',
+    '    let int aliased = alias.mix(',
+    '    let int typed = boxed.mix(1, ',
+    '    let int chained = holder.point.move(4, ',
+    '    let int nested = boxed.mix(',
+    '        make(),',
+    '        ',
+    '    let int described = boxed.mix(',
+    '    return inferred + aliased + typed + chained + nested + described;',
+    '}'
+  ].join('\n');
+
+  const typed = helpAt(source, 'let int typed = boxed.mix(1, ');
+  assert.equal(typed.signatures[0].label, 'public int function mix(int seed, int count)');
+  assert.deepEqual(typed.signatures[0].parameters, [
+    { label: 'int seed', documentation: undefined },
+    { label: 'int count', documentation: undefined }
+  ]);
+  assert.equal(typed.activeParameter, 1);
+  assert.equal(typed.signatures[0].documentation, undefined);
+
+  const inferred = helpAt(source, 'let int inferred = literal.mix(');
+  assert.equal(inferred.signatures[0].label, 'public int function mix(int seed, int count)');
+  assert.equal(inferred.activeParameter, 0);
+
+  const aliased = helpAt(source, 'let int aliased = alias.mix(');
+  assert.equal(aliased.signatures[0].label, 'public int function mix(int seed, int count)');
+  assert.equal(aliased.signatures[0].documentation, undefined);
+
+  const chained = helpAt(source, 'let int chained = holder.point.move(4, ');
+  assert.equal(chained.signatures[0].label, 'public int function move(int dx, int dy)');
+  assert.equal(chained.activeParameter, 1);
+
+  const nested = helpAt(source, 'let int nested = boxed.mix(\n        make(),\n        ');
+  assert.equal(nested.signatures[0].label, 'public int function mix(int seed, int count)');
+  assert.equal(nested.activeParameter, 1);
+  assert.equal(helpAt(source, 'let int nested = boxed.mix(').activeParameter, 0);
+  assert.equal(helpAt(source, 'boxed.mix(\n        make(),').activeParameter, 1);
+
+  const described = helpAt(source, 'let int described = boxed.mix(');
+  assert.equal(described.signatures[0].documentation, undefined);
+  assert.ok(described.signatures[0].parameters.every((parameter) => parameter.documentation === undefined));
+});
+
+test('signature help resolves impl self members and refuses ambiguous or shadowed receivers', () => {
+  const source = [
+    'module implsig2;',
+    'import list;',
+    'interface Sized { int function size(); }',
+    'struct Box<T> {',
+    '    public T value;',
+    '    public T function fetch(T seed) { return seed; }',
+    '}',
+    'struct Plain { public int value; }',
+    'impl Sized for Box<int> {',
+    '    public int function size() { return 1; }',
+    '    public int function run() {',
+    '        let int a = self.fetch(',
+    '        let int b = self.size(',
+    '        let int c = self.missing(',
+    '        return a + b + c;',
+    '    }',
+    '}',
+    'int function helper(int value) { return value; }',
+    'int function main(Box<int> boxed, Plain plain) {',
+    '    let int shadowed = helper(1);',
+    '    let int hidden = shadowed.fetch(',
+    '    let unknown = helper(2);',
+    '    let int guessed = unknown.fetch(',
+    '    let int fieldCall = plain.value(',
+    '    let int absent = boxed.absent(',
+    '    let int list = 1;',
+    '    let int moduleShadow = list.list_new<int>(',
+    '    let int good = boxed.size(',
+    '    let int implSelf = self.fetch(',
+    '    return shadowed + hidden + guessed + fieldCall + absent + moduleShadow + good + implSelf;',
+    '}',
+    'int function broken<T>(T boxed) {',
+    '    let int genericShadow = boxed.fetch(',
+    '    return genericShadow;',
+    '}'
+  ].join('\n');
+
+  const selfFetch = helpAt(source, 'let int a = self.fetch(');
+  assert.equal(selfFetch.signatures[0].label, 'public int function fetch(int seed)');
+  assert.deepEqual(selfFetch.signatures[0].parameters, [{ label: 'int seed', documentation: undefined }]);
+  assert.equal(selfFetch.signatures[0].documentation, undefined);
+
+  const selfSize = helpAt(source, 'let int b = self.size(');
+  assert.equal(selfSize.signatures[0].label, 'public int function size()');
+  assert.deepEqual(selfSize.signatures[0].parameters, []);
+
+  assert.equal(helpAt(source, 'let int c = self.missing('), undefined);
+  assert.equal(helpAt(source, 'let int implSelf = self.fetch('), undefined);
+
+  const good = helpAt(source, 'let int good = boxed.size(');
+  assert.equal(good.signatures[0].label, 'public int function size()');
+
+  assert.equal(helpAt(source, 'let int hidden = shadowed.fetch('), undefined);
+  assert.equal(helpAt(source, 'let int guessed = unknown.fetch('), undefined);
+  assert.equal(helpAt(source, 'let int fieldCall = plain.value('), undefined);
+  assert.equal(helpAt(source, 'let int absent = boxed.absent('), undefined);
+  assert.equal(helpAt(source, 'let int moduleShadow = list.list_new<int>('), undefined);
+  assert.equal(helpAt(source, 'let int genericShadow = boxed.fetch('), undefined);
+
+  const ambiguous = [
+    'module ambig;',
+    'interface Sized { int function size(); }',
+    'struct Box<T> { public int value; }',
+    'impl<T> Sized for Box<T> { public int function size() { return 1; } }',
+    'impl Sized for Box<int> { public int function size() { return 2; } }',
+    'int function main(Box<int> ints, Box<string> strings) {',
+    '    let int a = ints.size(',
+    '    let int b = strings.size(',
+    '    return a + b;',
+    '}'
+  ].join('\n');
+  assert.equal(helpAt(ambiguous, 'let int a = ints.size('), undefined);
+  const unique = helpAt(ambiguous, 'let int b = strings.size(');
+  assert.equal(unique.signatures[0].label, 'public int function size()');
 });
 
 test('signature help uses documented builtins without inventing documentation', () => {
