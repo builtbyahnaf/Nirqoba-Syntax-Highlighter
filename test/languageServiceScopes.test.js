@@ -221,7 +221,7 @@ test('completion entries filter by context, include local items and deduplicate 
   assert.deepEqual(importedModuleEntries('').length, 0);
 });
 
-test('member completion resolves self, trait impl targets and type-qualified members without inference', () => {
+test('member completion resolves self, impl targets, typed locals and type-qualified members conservatively', () => {
   const scopedIndex = buildSymbolIndex(scopedSource);
   const selfLine = '        return self.';
   const selfSource = scopedSource.replace('        return self.x;', `${selfLine}x;`);
@@ -257,7 +257,31 @@ test('member completion resolves self, trait impl targets and type-qualified mem
     localOffset,
     scopedIndex
   );
-  assert.deepEqual(localContext, { kind: 'none' });
+  assert.equal(localContext.kind, 'members');
+  assert.deepEqual(
+    localContext.members.map((entry) => `${entry.label}:${entry.memberType}:${entry.category}`),
+    ['x:field:member', 'current:method:member']
+  );
+  assert.equal(localContext.members[0].receiverType, 'Point');
+  assert.equal(localContext.members[0].provenance, 'declared');
+
+  const untypedSource = [
+    'module untyped;',
+    'struct Point { public int x; }',
+    'int function helper(int value) { return value; }',
+    'int function main() {',
+    '    let unknown = helper(1);',
+    '    let int y = unknown.',
+    '    return y;',
+    '}'
+  ].join('\n');
+  const untypedIndex = buildSymbolIndex(untypedSource);
+  const untypedLine = '    let int y = unknown.';
+  const untypedOffset = untypedSource.indexOf(untypedLine) + untypedLine.length;
+  assert.deepEqual(
+    getCompletionContext(untypedSource, untypedLine, untypedLine.length, untypedOffset, untypedIndex),
+    { kind: 'none' }
+  );
 
   const shadowSource = [
     'module shadow;',

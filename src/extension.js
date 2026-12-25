@@ -280,7 +280,10 @@ function completionSortText(entry) {
 
 function toCompletionItem(entry) {
   const item = new vscode.CompletionItem(entry.label, completionKind(entry));
-  item.detail = entry.detail;
+  item.detail =
+    entry.receiverType && entry.provenance
+      ? `${entry.detail} - ${entry.receiverType} (${entry.provenance})`
+      : entry.detail;
   item.documentation = entry.documentation;
   item.sortText = completionSortText(entry);
   return item;

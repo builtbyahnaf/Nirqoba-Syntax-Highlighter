@@ -16,6 +16,13 @@ const {
   scopeContains
 } = require('./structure');
 const { scopeAt, selfContainer } = require('./symbolIndex');
+const {
+  resolveLocalType,
+  resolveSelf,
+  memberListForResolution,
+  describeType,
+  describeProvenance
+} = require('./typeResolver');
 
 const CONTAINER_KINDS = new Set(['struct', 'class', 'interface', 'enum', 'impl']);
 
@@ -103,20 +110,49 @@ function containerMemberEntries(children, containerName) {
     }));
 }
 
+function resolvedMemberEntries(index, resolution) {
+  const receiverType = describeType(resolution);
+  const provenance = describeProvenance(resolution);
+  return memberListForResolution(index, resolution).map((entry) => {
+    const child = entry.record;
+    const containerName = child.parent ? child.parent.name : resolution.typeRecord.name;
+    return {
+      label: child.name,
+      kind: 'builtin',
+      detail: `${containerName} ${child.kind}`,
+      documentation: `${child.kind === 'field' ? 'Field' : 'Method'} of \`${containerName}\`.`,
+      category: 'member',
+      memberType: child.kind,
+      receiverType,
+      provenance,
+      confidence: resolution.confidence
+    };
+  });
+}
+
+function localReceiverContext(index, receiver, receiverOffset) {
+  const local = resolveLocalName(index, receiver, receiverOffset);
+  if (local) {
+    const resolution = resolveLocalType(index, local, receiverOffset);
+    if (!resolution || !resolution.typeRecord) {
+      return { kind: 'none' };
+    }
+    return { kind: 'members', members: resolvedMemberEntries(index, resolution) };
+  }
+  if (resolveGenericName(index, receiver, receiverOffset)) {
+    return { kind: 'none' };
+  }
+  return undefined;
+}
+
 function memberContext(receiver, text, offset, index, receiverOffset) {
   if (receiver === 'self') {
     if (index) {
-      const container = selfContainer(index, offset);
-      if (!container) {
+      const resolution = resolveSelf(index, offset);
+      if (!resolution) {
         return { kind: 'none' };
       }
-      const members = [
-        ...containerMemberEntries(container.record.children || [], container.record.name),
-        ...(container.target && container.target !== container.record
-          ? containerMemberEntries(container.target.children || [], container.target.name)
-          : [])
-      ];
-      return { kind: 'members', members };
+      return { kind: 'members', members: resolvedMemberEntries(index, resolution) };
     }
     const symbols = parseSymbols(text);
     const container = enclosingContainer(symbols, offset);
@@ -125,15 +161,18 @@ function memberContext(receiver, text, offset, index, receiverOffset) {
       : { kind: 'none' };
   }
 
+  if (index && typeof receiverOffset === 'number') {
+    const localContext = localReceiverContext(index, receiver, receiverOffset);
+    if (localContext) {
+      return localContext;
+    }
+  }
+
   if (memberEntries(receiver).length > 0) {
     return { kind: 'members', members: memberEntries(receiver) };
   }
 
   if (index && typeof receiverOffset === 'number') {
-    const local = resolveLocalName(index, receiver, receiverOffset);
-    if (local) {
-      return { kind: 'none' };
-    }
     const record = index.records.find(
       (candidate) =>
         candidate.name === receiver &&
