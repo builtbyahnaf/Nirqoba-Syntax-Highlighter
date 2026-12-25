@@ -236,7 +236,14 @@ function genericListBounds(index, record, header) {
   const nameIndex = indexOfStart(index, record.selection.startOffset);
   let start = nameIndex >= 0 ? nameIndex + 1 : header.startIndex + 1;
   if (record.kind === 'impl') {
-    start = header.startIndex + 1;
+    let implIndex = header.startIndex;
+    while (implIndex <= header.endIndex && tokens[implIndex].value !== 'impl') {
+      implIndex += 1;
+    }
+    start = implIndex + 1;
+    if (!tokens[start] || tokens[start].value !== '<') {
+      return undefined;
+    }
   }
   for (let position = start; position <= header.endIndex; position += 1) {
     const value = tokens[position].value;
@@ -554,18 +561,31 @@ function collectBindings(index) {
     }
     const nameEnd = equalsIndex === -1 ? endIndex : equalsIndex;
     let nameToken;
+    let nameIndex = -1;
     for (let cursor = nameEnd - 1; cursor > position; cursor -= 1) {
       if (tokens[cursor].type === 'identifier') {
         nameToken = tokens[cursor];
+        nameIndex = cursor;
         break;
       }
     }
     if (!nameToken) {
       continue;
     }
+    let typeText = '';
+    if (nameIndex > position + 1) {
+      const typeStart = tokens[position + 1];
+      const typeEnd = tokens[nameIndex - 1];
+      typeText = collapse(index.text.slice(typeStart.start, typeEnd.end));
+    }
+    const initializerToken = equalsIndex === -1 ? undefined : tokens[equalsIndex + 1];
     bindings.push({
       name: nameToken.value,
       keyword: token.value,
+      typeText,
+      hasType: typeText.length > 0,
+      equalsOffset: equalsIndex === -1 ? undefined : tokens[equalsIndex].start,
+      initializerStartOffset: initializerToken ? initializerToken.start : undefined,
       startOffset: nameToken.start,
       endOffset: nameToken.end,
       range: tokenRange(nameToken),
