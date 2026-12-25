@@ -93,7 +93,10 @@ function memberCompletionEntries(container) {
       detail: `${container.name} ${child.kind}`,
       documentation: `${child.kind === 'field' ? 'Field' : 'Method'} of \`${container.name}\`.`,
       category: 'member',
-      memberType: child.kind
+      memberType: child.kind,
+      receiverType: container.name,
+      provenance: 'enclosing type',
+      confidence: 'exact'
     }));
 }
 
